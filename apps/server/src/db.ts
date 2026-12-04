@@ -5,12 +5,26 @@ import { pgDeleteFile, pgFiles, pgGet, pgInit, pgPutFile, pgSet, usePg } from '.
 import { GLOBAL_AI_SITES, NIGERIAN_AI_SITES, TWITTER_HANDLES, defaultSources, makeSite, seed, uid } from './seed.js';
 import { TRACKS, type Application, type DB, type Site } from './types.js';
 
-/** Local: apps/server/data. In production point DATA_DIR at a persistent disk (e.g. /var/data on Render). */
-export const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data');
+/**
+ * Local: apps/server/data. DATA_DIR can point at a persistent disk. If that folder can't be
+ * created (e.g. DATA_DIR=/var/data on a plan without a disk), fall back to the app's own
+ * folder instead of crashing — with Postgres in use, it only holds temporary copies anyway.
+ */
+function pickDataDir() {
+  const fallback = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data');
+  const wanted = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : fallback;
+  try {
+    fs.mkdirSync(path.join(wanted, 'uploads'), { recursive: true });
+    return wanted;
+  } catch (e) {
+    console.warn(`DATA_DIR ${wanted} is not writable (${(e as Error).message}); using ${fallback} instead.`);
+    fs.mkdirSync(path.join(fallback, 'uploads'), { recursive: true });
+    return fallback;
+  }
+}
+export const DATA_DIR = pickDataDir();
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 export const DB_FILE = path.join(DATA_DIR, 'db.json');
-
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** v1 (single AI track, one CV, no auth) → v2. Keeps everything the user already entered. */
