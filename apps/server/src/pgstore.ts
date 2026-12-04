@@ -10,7 +10,18 @@ const url = process.env.DATABASE_URL;
 export const usePg = !!url;
 const pool = url ? new pg.Pool({ connectionString: url, max: 3 }) : null;
 
+/** Host part of DATABASE_URL (no password), for error messages. */
+export const pgHost = (() => { try { return new URL(url ?? '').host; } catch { return '(unreadable DATABASE_URL)'; } })();
+
 export async function pgInit() {
+  try {
+    await pool!.query('select 1');
+  } catch (e) {
+    console.error(`\nCould not connect to the database at ${pgHost}: ${(e as Error).message || (e as { code?: string }).code}.\n` +
+      'Check DATABASE_URL: it should be the connection string from your Neon project (Connect → Connection string, with "Show password" on),\n' +
+      'e.g. postgresql://user:password@ep-xxxx.us-east-2.aws.neon.tech/neondb?sslmode=require\n');
+    process.exit(1);
+  }
   await pool!.query(`
     create table if not exists jobhub_kv (key text primary key, value text not null, updated_at timestamptz not null default now());
     create table if not exists jobhub_files (name text primary key, data bytea not null);
