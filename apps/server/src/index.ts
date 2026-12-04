@@ -14,7 +14,8 @@ import { sendTelegram } from './notify.js';
 import { cvText, draft, type DraftKind } from './ai.js';
 import { makeSite, uid } from './seed.js';
 import { cleanHandle, latestTweets } from './x.js';
-import { STAGES, TRACKS, type Application, type Draft, type Job, type JobStatus, type Site, type Stage, type Track } from './types.js';
+import { starterPlan } from './planner.js';
+import { STAGES, TRACKS, type Application, type Draft, type Job, type JobStatus, type PlannerTask, type WeekGoal, type Site, type Stage, type Track } from './types.js';
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
@@ -159,11 +160,33 @@ app.get('/api/:track/jobs', (req, res) => {
   const t = track(req, res); if (!t) return;
   const applied = new Map(db.applications.filter((a) => a.jobId && a.track === t).map((a) => [a.jobId!, a.id]));
   const names = new Map<string, string>();
+  const ng = nigerianKeys(t);
   const jobs = Object.values(db.jobs)
     .filter((j) => j.tracks?.includes(t))
-    .map((j) => ({ ...j, platform: platformOf(j, names), match: scoreJob(j, db.filters[t]), status: db.jobState[j.id]?.status ?? null, applicationId: applied.get(j.id) ?? null }));
+    .map((j) => ({ ...j, platform: platformOf(j, names), region: isNigerian(j, ng) ? 'nigerian' : 'global', match: scoreJob(j, db.filters[t]), status: db.jobState[j.id]?.status ?? null, applicationId: applied.get(j.id) ?? null }));
   res.json({ jobs, minScore: db.filters[t].minScore, lastScrape: db.lastScrape, scraping: isScraping() });
 });
+
+const platformKey = (s: string) =>
+  s.toLowerCase().replace(/\(.*?\)|\b(inc|llc|ltd|technologies|labs|ai|\.ai|\.com)\b|[^a-z0-9]/g, '');
+/** Main name of a web address: "jobs.micro1.ai" → "micro1". */
+const hostKey = (u: string) => { try { const p = new URL(u).hostname.split('.'); return p.length > 1 ? p[p.length - 2] : ''; } catch { return ''; } };
+
+/** Names a Nigerian-group site goes by: its name, its "formerly X" name, and its website's name. */
+function nigerianKeys(t: Track) {
+  const keys = new Set<string>();
+  for (const s of db.sites.filter((x) => x.track === t && x.region === 'nigerian')) {
+    keys.add(platformKey(s.name));
+    for (const h of s.hints) { const m = /formerly\s+([\w .-]+)/i.exec(h.text); if (m) keys.add(platformKey(m[1])); }
+    const hk = hostKey(s.url);
+    if (hk && !['google', 'linkedin', 'github'].includes(hk)) keys.add(hk);
+  }
+  keys.delete('');
+  return keys;
+}
+/** A job is "Nigerian" when it's on one of the platforms in your Nigerian group (by name or apply link). */
+const isNigerian = (j: Job, keys: Set<string>) =>
+  keys.has(platformKey(j.platform || j.company || '')) || keys.has(hostKey(j.applyUrl)) || keys.has(platformKey(j.company || ''));
 
 /** Group spelling variants of one hiring platform ("micro1", "Micro1", "micro1 AI") under one name. */
 function platformOf(j: Job, names: Map<string, string>) {
@@ -324,6 +347,42 @@ app.delete('/api/drafts/:id', (req, res) => {
   for (const t of TRACKS) db.banks[t].drafts = db.banks[t].drafts.filter((x) => x.id !== req.params.id);
   save();
   res.json({ ok: true });
+});
+
+/* ---------------- Task planner ---------------- */
+
+app.get('/api/:track/planner', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  res.json(db.planners[t]);
+});
+
+app.put('/api/:track/planner', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  const { tasks, goals } = req.body ?? {};
+  const p = db.planners[t];
+  const doneBefore = new Set(p.tasks.filter((x) => x.done).map((x) => x.id));
+  if (Array.isArray(tasks)) {
+    p.tasks = tasks.map((x: Partial<PlannerTask>, i: number) => ({
+      id: String(x.id || uid()), date: String(x.date ?? '').slice(0, 10), title: String(x.title ?? '').slice(0, 500),
+      notes: String(x.notes ?? ''), category: (x.category ?? 'admin') as PlannerTask['category'], siteId: x.siteId ?? null,
+      link: String(x.link ?? ''), done: !!x.done, order: Number.isFinite(x.order) ? Number(x.order) : i,
+    })).filter((x: PlannerTask) => /^\d{4}-\d{2}-\d{2}$/.test(x.date));
+  }
+  if (Array.isArray(goals)) {
+    p.goals = goals.map((g: Partial<WeekGoal>) => ({ id: String(g.id || uid()), week: String(g.week ?? '').slice(0, 10), text: String(g.text ?? ''), done: !!g.done }));
+  }
+  save();
+  const newlyDone = p.tasks.filter((x) => x.done && !doneBefore.has(x.id));
+  if (newlyDone.length === 1) log(req, 'Completed task', newlyDone[0].title, t);
+  res.json(p);
+});
+
+app.post('/api/:track/planner/reset', requireOwner, (req, res) => {
+  const t = track(req, res); if (!t) return;
+  db.planners[t] = starterPlan(t, db.sites);
+  save();
+  log(req, 'Reset task plan', '', t);
+  res.json(db.planners[t]);
 });
 
 /* ---------------- Overview / activity ---------------- */

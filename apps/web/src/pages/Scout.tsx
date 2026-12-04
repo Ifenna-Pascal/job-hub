@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bookmark, BookmarkCheck, CheckCircle2, DollarSign, EyeOff, Loader2, MapPin, PenLine, Radar, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, X,
 } from 'lucide-react';
-import { api, type FilterSettings, type Job, type JobDetails, type JobStatus, type JobsResponse, type Track } from '../api';
+import { api, type FilterSettings, type Job, type JobDetails, type JobStatus, type JobsResponse, type Region, type Track } from '../api';
 import { CopyButton, Empty, Field, Modal, Overlay, PageHeader, Tabs, TrackEyebrow, timeAgo, useToast, useTrack } from '../components/ui';
 import { DraftModal, LogApplicationModal } from '../components/dialogs';
 
@@ -23,6 +23,8 @@ export default function Scout() {
   const [q, setQ] = useState('');
   const [source, setSource] = useState('all');
   const [platform, setPlatform] = useState('all');
+  const [region, setRegion] = useState<'all' | Region>(() => (localStorage.getItem('scout-region') as Region | null) ?? 'all');
+  const pickRegion = (r: 'all' | Region) => { setRegion(r); setPlatform('all'); localStorage.setItem('scout-region', r); };
   const [minPay, setMinPay] = useState('');
   const [selected, setSelected] = useState<Job | null>(null);
   const [showFilter, setShowFilter] = useState(false);
@@ -56,28 +58,35 @@ export default function Scout() {
   const isMatch = (j: Job) => !!data && j.match.score >= data.minScore;
   const sources = useMemo(() => [...new Set((data?.jobs ?? []).flatMap((j) => j.sources))], [data]);
 
+  const inTab = (j: Job, t: Tab = tab) =>
+    t === 'matches' ? isMatch(j) && j.status !== 'hidden' && !j.applicationId
+    : t === 'saved' ? j.status === 'saved'
+    : t === 'applied' ? !!j.applicationId
+    : t === 'all' ? j.status !== 'hidden'
+    : j.status === 'hidden';
+
+  /** Jobs in the chosen region (Nigerian platforms vs everything else). */
+  const regional = useMemo(() => (data?.jobs ?? []).filter((j) => region === 'all' || j.region === region), [data, region]);
+
   const counts = useMemo(() => {
-    const jobs = data?.jobs ?? [];
-    return {
-      matches: jobs.filter((j) => isMatch(j) && j.status !== 'hidden' && !j.applicationId).length,
-      saved: jobs.filter((j) => j.status === 'saved').length,
-      applied: jobs.filter((j) => j.applicationId).length,
-      all: jobs.filter((j) => j.status !== 'hidden').length,
-      hidden: jobs.filter((j) => j.status === 'hidden').length,
-    };
-  }, [data]);
+    const n = (t: Tab) => regional.filter((j) => inTab(j, t)).length;
+    return { matches: n('matches'), saved: n('saved'), applied: n('applied'), all: n('all'), hidden: n('hidden') };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regional, data?.minScore]);
+
+  /** Region counts for the current tab. */
+  const regionCounts = useMemo(() => {
+    const jobs = (data?.jobs ?? []).filter((j) => inTab(j));
+    return { all: jobs.length, nigerian: jobs.filter((j) => j.region === 'nigerian').length, global: jobs.filter((j) => j.region !== 'nigerian').length };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, tab]);
 
   const list = useMemo(() => {
-    if (!data) return [];
     const needle = q.toLowerCase();
     const min = Number(minPay) || 0;
-    return data.jobs
+    return regional
       .filter((j) => {
-        if (tab === 'matches' && (!isMatch(j) || j.status === 'hidden' || j.applicationId)) return false;
-        if (tab === 'saved' && j.status !== 'saved') return false;
-        if (tab === 'applied' && !j.applicationId) return false;
-        if (tab === 'all' && j.status === 'hidden') return false;
-        if (tab === 'hidden' && j.status !== 'hidden') return false;
+        if (!inTab(j)) return false;
         if (source !== 'all' && !j.sources.includes(source)) return false;
         if (platform !== 'all' && j.platform !== platform) return false;
         if (min && (j.payMax ?? 0) < min) return false;
@@ -89,21 +98,16 @@ export default function Scout() {
         : sort === 'pay' ? (b.payMax ?? -1) - (a.payMax ?? -1)
         : new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime(),
       );
-  }, [data, tab, sort, q, source, platform, minPay]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regional, tab, sort, q, source, platform, minPay]);
 
-  /** Platforms present in the current tab (ignoring the platform filter), busiest first. */
+  /** Platforms present in the current tab and region (ignoring the platform filter), busiest first. */
   const platforms = useMemo(() => {
     const c = new Map<string, number>();
-    for (const j of data?.jobs ?? []) {
-      if (tab === 'matches' && (!isMatch(j) || j.status === 'hidden' || j.applicationId)) continue;
-      if (tab === 'saved' && j.status !== 'saved') continue;
-      if (tab === 'applied' && !j.applicationId) continue;
-      if (tab === 'all' && j.status === 'hidden') continue;
-      if (tab === 'hidden' && j.status !== 'hidden') continue;
-      c.set(j.platform, (c.get(j.platform) ?? 0) + 1);
-    }
+    for (const j of regional) if (inTab(j)) c.set(j.platform, (c.get(j.platform) ?? 0) + 1);
     return [...c.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  }, [data, tab]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regional, tab]);
   const total = platforms.reduce((a, [, n]) => a + n, 0);
 
   const busy = refreshing || data?.scraping;
@@ -129,6 +133,23 @@ export default function Scout() {
           Some sources failed last time: {data.lastScrape.errors.join(' · ')}
         </div>
       ) : null}
+
+      <div className="mb-4 inline-flex rounded-xl bg-white/[0.03] p-1 ring-1 ring-white/[0.07]">
+        {([
+          ['all', 'All regions', regionCounts.all],
+          ['nigerian', '🇳🇬 Nigerian', regionCounts.nigerian],
+          ['global', '🌍 Non-Nigerian', regionCounts.global],
+        ] as const).map(([id, label, n]) => (
+          <button
+            key={id}
+            onClick={() => pickRegion(id)}
+            className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition ${region === id ? 'bg-white/[0.1] text-white shadow-sm ring-1 ring-white/10' : 'text-zinc-400 hover:text-zinc-200'}`}
+          >
+            {label}
+            <span className="font-mono text-[11px] text-zinc-500">{n}</span>
+          </button>
+        ))}
+      </div>
 
       <div className="mb-4">
         <Tabs

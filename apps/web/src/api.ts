@@ -9,6 +9,11 @@ export interface Profile {
 export interface CvFile { id: string; track: Track; label: string; fileName: string; uploadedAt: string; isDefault: boolean }
 export interface KV { id: string; label: string; value: string }
 export interface Answer { id: string; question: string; answer: string }
+export type TaskCategory = 'routine' | 'apply' | 'scout' | 'profile' | 'assessment' | 'followup' | 'learn' | 'admin' | 'review' | 'rest';
+export interface PlannerTask { id: string; date: string; title: string; notes: string; category: TaskCategory; siteId: string | null; link: string; done: boolean; order: number }
+export interface WeekGoal { id: string; week: string; text: string; done: boolean }
+export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: string }
+
 export type DraftKind = 'cover_letter' | 'answer' | 'pitch';
 export interface SavedDraft {
   id: string; kind: DraftKind; question: string; jobId: string | null; jobTitle: string; company: string;
@@ -33,7 +38,7 @@ export interface TweetsResponse { tweets: Tweet[]; at: string; error?: string; n
 
 export type JobStatus = 'saved' | 'applied' | 'hidden';
 export interface Job {
-  id: string; source: string; sources: string[]; channel?: string; platform: string; title: string; company: string;
+  id: string; source: string; sources: string[]; channel?: string; platform: string; region: Region; title: string; company: string;
   pay: string; payMin: number | null; payMax: number | null; applyUrl: string; sourceUrl: string;
   detailUrl?: string; location?: string; category?: string; type?: string; tags: string[];
   overview: string; postedAt: string; firstSeenAt: string;
@@ -143,6 +148,9 @@ export const api = {
   deleteDraft: (id: string) => send('DELETE', `/api/drafts/${id}`),
   tweets: (siteId: string, force = false) => req<TweetsResponse>(`/api/sites/${siteId}/tweets${force ? '?force=1' : ''}`),
   restoreBackup: (file: File) => { const fd = new FormData(); fd.append('file', file); return req<{ ok: boolean; users: number }>('/api/admin/restore', { method: 'POST', body: fd }); },
+  planner: (t: Track) => req<Planner>(`/api/${t}/planner`),
+  savePlanner: (t: Track, p: { tasks: PlannerTask[]; goals: WeekGoal[] }) => send<Planner>('PUT', `/api/${t}/planner`, p),
+  resetPlanner: (t: Track) => send<Planner>('POST', `/api/${t}/planner/reset`),
   saveXToken: (bearerToken: string) => send('PUT', '/api/settings/x', { bearerToken }),
   updateMe: (b: { name?: string; username?: string }) => send<{ user: User }>('PUT', '/api/auth/me', b),
 

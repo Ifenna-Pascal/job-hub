@@ -36,7 +36,7 @@ function MonthlyChart({ data, cur }: { data: { label: string; value: number }[];
           const y = padT + plotH - (t / nice) * plotH;
           return (
             <g key={t}>
-              <line x1={padL} x2={W - 8} y1={y} y2={y} stroke="rgb(255 255 255 / 0.06)" strokeDasharray={t ? '3 4' : undefined} />
+              <line x1={padL} x2={W - 8} y1={y} y2={y} stroke="var(--color-white)" strokeOpacity={0.07} strokeDasharray={t ? '3 4' : undefined} />
               <text x={padL - 8} y={y + 4} textAnchor="end" className="fill-zinc-500 font-mono text-[10px]">{compact(t, cur)}</text>
             </g>
           );

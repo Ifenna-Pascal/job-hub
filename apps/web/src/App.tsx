@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import {
-  Activity as ActivityIcon, Briefcase, Globe, KanbanSquare, LayoutDashboard, Library, LogOut, Menu, Radar, Settings as SettingsIcon, Wallet, X,
+  Activity as ActivityIcon, Briefcase, Globe, KanbanSquare, LayoutDashboard, Library, ListChecks, LogOut, Menu, Moon, Radar, Settings as SettingsIcon, Sun, Wallet, X,
 } from 'lucide-react';
 import { TRACKS, type Track } from './api';
 import { useAuth } from './auth';
@@ -15,14 +15,39 @@ import Applications from './pages/Applications';
 import Earnings from './pages/Earnings';
 import ActivityPage from './pages/Activity';
 import Settings from './pages/Settings';
+import Planner from './pages/Planner';
 
 const TRACK_NAV = [
+  { path: 'planner', label: 'Task Planner', icon: ListChecks },
   { path: 'scout', label: 'Job Scout', icon: Radar },
   { path: 'applications', label: 'Applications', icon: KanbanSquare },
   { path: 'sites', label: 'Job Sites', icon: Globe },
   { path: 'bank', label: 'Info Bank', icon: Library },
   { path: 'earnings', label: 'Earnings', icon: Wallet },
 ];
+
+type Theme = 'dark' | 'light';
+function useTheme() {
+  const [theme, setTheme] = useState<Theme>(() => (document.documentElement.classList.contains('light') ? 'light' : 'dark'));
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('light', theme === 'light');
+    root.classList.toggle('dark', theme === 'dark');
+    localStorage.setItem('theme', theme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f6f5fb' : '#07070a');
+  }, [theme]);
+  return [theme, () => setTheme((t) => (t === 'light' ? 'dark' : 'light'))] as const;
+}
+
+function ThemeToggle() {
+  const [theme, toggle] = useTheme();
+  const light = theme === 'light';
+  return (
+    <button className="btn-ghost px-2" onClick={toggle} aria-label={light ? 'Switch to dark mode' : 'Switch to light mode'} title={light ? 'Dark mode' : 'Light mode'}>
+      {light ? <Moon size={17} /> : <Sun size={17} />}
+    </button>
+  );
+}
 
 const linkCls = ({ isActive }: { isActive: boolean }) =>
   `group flex items-center gap-3 rounded-xl px-3 py-2 text-[13.5px] font-medium transition ${
@@ -34,13 +59,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 px-2">
-        <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-violet-400 to-violet-700 text-white shadow-[0_8px_24px_-8px_rgb(139_92_246/0.9)]">
+        <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-[#a78bfa] to-[#6d28d9] text-[#fff] shadow-[0_8px_24px_-8px_rgb(139_92_246/0.9)]">
           <Briefcase size={17} />
         </div>
         <div>
           <p className="text-sm font-semibold text-white">Job Hub</p>
           <p className="text-[11px] text-zinc-500">Applications command centre</p>
         </div>
+        <div className="ml-auto hidden lg:block"><ThemeToggle /></div>
       </div>
 
       <nav className="mt-7 flex flex-1 flex-col gap-6 overflow-y-auto">
@@ -93,10 +119,13 @@ export default function App() {
 
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/[0.06] bg-ink/80 px-4 py-3 backdrop-blur-xl lg:hidden">
         <div className="flex items-center gap-2.5">
-          <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-violet-400 to-violet-700 text-white"><Briefcase size={15} /></div>
+          <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-[#a78bfa] to-[#6d28d9] text-[#fff]"><Briefcase size={15} /></div>
           <span className="text-sm font-semibold text-white">Job Hub</span>
         </div>
-        <button className="btn-ghost px-2" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={20} /></button>
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
+          <button className="btn-ghost px-2" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={20} /></button>
+        </div>
       </header>
       {open && (
         <div className="animate-fade-in fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)}>
@@ -111,6 +140,7 @@ export default function App() {
         <div key={pathname} className="animate-rise mx-auto max-w-6xl">
           <Routes>
             <Route path="/" element={<Overview />} />
+            <Route path="/:track/planner" element={<Planner />} />
             <Route path="/:track/bank" element={<InfoBank />} />
             <Route path="/:track/sites" element={<Sites />} />
             <Route path="/:track/sites/:id" element={<SiteDetail />} />

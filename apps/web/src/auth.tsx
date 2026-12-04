@@ -47,7 +47,7 @@ function SignIn({ setup, needsCode, onDone }: { setup: boolean; needsCode: boole
     <div className="grid min-h-screen place-items-center px-4">
       <form onSubmit={submit} className="animate-rise w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-violet-400 to-violet-700 text-white shadow-[0_10px_40px_-10px_rgb(139_92_246/0.8)]">
+          <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-[#a78bfa] to-[#6d28d9] text-[#fff] shadow-[0_10px_40px_-10px_rgb(139_92_246/0.8)]">
             <Briefcase size={22} />
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-white">{setup ? 'Set up Job Hub' : 'Welcome back'}</h1>

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { emptyPlanner, starterPlan } from './planner.js';
 import { pgDeleteFile, pgFiles, pgGet, pgInit, pgPutFile, pgSet, usePg } from './pgstore.js';
 import { GLOBAL_AI_SITES, NIGERIAN_AI_SITES, TWITTER_HANDLES, defaultSources, makeSite, seed, uid } from './seed.js';
 import { TRACKS, type Application, type DB, type Site } from './types.js';
@@ -80,7 +81,7 @@ function migrateV1(old: any): DB {
 
 function loadFile(): DB {
   if (!fs.existsSync(DB_FILE)) {
-    const fresh = seed();
+    const fresh = backfill(seed());
     fs.writeFileSync(DB_FILE, JSON.stringify(fresh, null, 2));
     return fresh;
   }
@@ -103,6 +104,9 @@ function backfill(d: DB): DB {
     s.updates ??= [];
   }
   for (const t of TRACKS) d.banks[t].drafts ??= [];
+  d.planners ??= { ai: emptyPlanner(), frontend: emptyPlanner() };
+  // First time only: give each track its starter plan (later edits are never overwritten).
+  for (const t of TRACKS) if (!d.planners[t]?.createdAt) d.planners[t] = starterPlan(t, d.sites);
   return d;
 }
 
@@ -116,7 +120,7 @@ async function load(): Promise<DB> {
   if (!usePg) return loadFile();
   await pgInit();
   const core = await pgGet('core');
-  const d = core ? backfill({ ...seed(), ...JSON.parse(core) }) : seed();
+  const d = backfill(core ? { ...seed(), ...JSON.parse(core) } : seed());
   const jobs = await pgGet('jobs');
   if (jobs) Object.assign(d, JSON.parse(jobs));
   // The server's own disk is temporary on free hosting: bring CV files back from Postgres.
