@@ -207,6 +207,7 @@ export function seed(): DB {
     jobDetails: {},
     jobState: {},
     applications: [],
+    planners: { ai: { tasks: [], goals: [], createdAt: '' }, frontend: { tasks: [], goals: [], createdAt: '' } },
     filters: { ai: AI_FILTER, frontend: FRONTEND_FILTER },
     sources: defaultSources(),
     notify: { enabled: false, botToken: '', chatId: '', tracks: ['ai', 'frontend'] },

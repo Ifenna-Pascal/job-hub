@@ -177,6 +177,21 @@ export interface NotifySettings {
   tracks: Track[];
 }
 
+export type TaskCategory = 'routine' | 'apply' | 'scout' | 'profile' | 'assessment' | 'followup' | 'learn' | 'admin' | 'review' | 'rest';
+export interface PlannerTask {
+  id: string;
+  date: string;        // YYYY-MM-DD
+  title: string;
+  notes: string;
+  category: TaskCategory;
+  siteId: string | null;
+  link: string;        // in-app route, e.g. /ai/scout
+  done: boolean;
+  order: number;
+}
+export interface WeekGoal { id: string; week: string; text: string; done: boolean } // week = Monday YYYY-MM-DD
+export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: string }
+
 export interface DB {
   version: 2;
   users: User[];
@@ -188,6 +203,7 @@ export interface DB {
   jobDetails: Record<string, JobDetails>;
   jobState: Record<string, { status: JobStatus; at: string }>;
   applications: Application[];
+  planners: Record<Track, Planner>;
   filters: Record<Track, FilterSettings>;
   sources: Sources;
   notify: NotifySettings;

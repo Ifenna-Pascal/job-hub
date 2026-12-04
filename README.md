@@ -37,3 +37,12 @@ Shared across both tracks:
   - Password.
 
 v1 data was migrated automatically. The original file is kept at `apps/server/data/db.v1-backup.json`.
+
+## Deploy (Render free plan + free Postgres)
+
+1. Create a free Postgres database at [neon.tech](https://neon.tech) and copy its connection string.
+2. On Render, create a Web Service from this repo (build `npm ci && npm run build`, start `npm start`), or use the Blueprint in `render.yaml`.
+3. Set environment variables: `DATABASE_URL` (the Neon string), `SETUP_CODE` (any secret), `NODE_VERSION=20`.
+4. Open the site, enter the setup code and create your owner account. To bring local data over: local Settings → Download backup, live Settings → Restore from file.
+
+Without `DATABASE_URL` the server saves to `apps/server/data/db.json` (or `DATA_DIR`).

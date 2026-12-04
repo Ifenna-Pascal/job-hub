@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pgDeleteFile, pgFiles, pgGet, pgInit, pgPutFile, pgSet, usePg } from './pgstore.js';
 import { GLOBAL_AI_SITES, NIGERIAN_AI_SITES, TWITTER_HANDLES, defaultSources, makeSite, seed, uid } from './seed.js';
 import { TRACKS, type Application, type DB, type Site } from './types.js';
 
@@ -63,7 +64,7 @@ function migrateV1(old: any): DB {
   return next;
 }
 
-function load(): DB {
+function loadFile(): DB {
   if (!fs.existsSync(DB_FILE)) {
     const fresh = seed();
     fs.writeFileSync(DB_FILE, JSON.stringify(fresh, null, 2));
@@ -91,17 +92,60 @@ function backfill(d: DB): DB {
   return d;
 }
 
-export const db: DB = load();
+/** Scraped data is large and changes only on scrapes, so Postgres stores it apart from your own data. */
+const splitJobs = (d: DB) => {
+  const { jobs, jobDetails, tweetCache, ...core } = d;
+  return { core, jobs: { jobs, jobDetails, tweetCache } };
+};
+
+async function load(): Promise<DB> {
+  if (!usePg) return loadFile();
+  await pgInit();
+  const core = await pgGet('core');
+  const d = core ? backfill({ ...seed(), ...JSON.parse(core) }) : seed();
+  const jobs = await pgGet('jobs');
+  if (jobs) Object.assign(d, JSON.parse(jobs));
+  // The server's own disk is temporary on free hosting: bring CV files back from Postgres.
+  for (const f of await pgFiles()) fs.writeFileSync(path.join(UPLOAD_DIR, f.name), f.data);
+  console.log(`Loaded data from Postgres${core ? '' : ' (fresh start)'}`);
+  return d;
+}
+
+export const db: DB = await load();
 
 let timer: NodeJS.Timeout | null = null;
-/** Debounced, atomic write of the whole store to disk. */
+let lastJobs = '';
+let writing: Promise<void> = Promise.resolve();
+
+/** Debounced save: to Postgres when DATABASE_URL is set, otherwise an atomic write of db.json. */
 export function save() {
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => {
-    const tmp = DB_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-    fs.renameSync(tmp, DB_FILE);
-  }, 150);
+    if (!usePg) {
+      const tmp = DB_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
+      fs.renameSync(tmp, DB_FILE);
+      return;
+    }
+    const parts = splitJobs(db);
+    const core = JSON.stringify(parts.core);
+    const jobs = JSON.stringify(parts.jobs);
+    writing = writing
+      .then(async () => {
+        await pgSet('core', core);
+        if (jobs !== lastJobs) { await pgSet('jobs', jobs); lastJobs = jobs; }
+      })
+      .catch((e) => console.error('Saving to Postgres failed:', (e as Error).message));
+  }, usePg ? 400 : 150);
+}
+if (usePg) save(); // first boot: write the starting data
+
+/** Keep an uploaded file (already in UPLOAD_DIR) in Postgres too, when Postgres is in use. */
+export async function storeFile(name: string) {
+  if (usePg) await pgPutFile(name, fs.readFileSync(path.join(UPLOAD_DIR, name)));
+}
+export async function dropFile(name: string) {
+  if (usePg) await pgDeleteFile(name);
 }
 
 /** Swap the whole store for a restored backup (keeps the same object so every importer sees it). */

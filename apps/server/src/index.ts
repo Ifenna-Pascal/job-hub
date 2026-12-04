@@ -3,7 +3,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, replaceDb, save, UPLOAD_DIR } from './db.js';
+import { db, dropFile, replaceDb, save, storeFile, UPLOAD_DIR } from './db.js';
 import { authRoutes, log, requireAuth, requireOwner } from './auth.js';
 import { scoreJob } from './match.js';
 import { DETAILS_VERSION, isMatch, isScraping, markAllNotified, scrape } from './scout.js';
@@ -58,11 +58,12 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-app.post('/api/:track/cvs', upload.single('file'), (req, res) => {
+app.post('/api/:track/cvs', upload.single('file'), async (req, res) => {
   const t = track(req, res); if (!t) return;
   if (!req.file) return res.status(400).json({ error: 'No file' });
   const first = !db.cvs.some((c) => c.track === t);
   const cv = { id: uid(), track: t, label: String(req.body?.label || req.file.originalname.replace(/\.[^.]+$/, '')), fileName: req.file.originalname, storedName: req.file.filename, uploadedAt: now(), isDefault: first };
+  try { await storeFile(cv.storedName); } catch (e) { return res.status(500).json({ error: `Could not store the file: ${(e as Error).message}` }); }
   db.cvs.push(cv);
   save();
   log(req, 'Uploaded CV', cv.label, t);
@@ -84,7 +85,7 @@ app.delete('/api/cvs/:id', (req, res) => {
   if (!cv) return res.status(404).end();
   db.cvs = db.cvs.filter((c) => c.id !== cv.id);
   if (cv.isDefault) { const next = db.cvs.find((c) => c.track === cv.track); if (next) next.isDefault = true; }
-  if (!db.cvs.some((c) => c.storedName === cv.storedName)) fs.rm(path.join(UPLOAD_DIR, cv.storedName), () => {});
+  if (!db.cvs.some((c) => c.storedName === cv.storedName)) { fs.rm(path.join(UPLOAD_DIR, cv.storedName), () => {}); dropFile(cv.storedName).catch(() => {}); }
   save();
   log(req, 'Deleted CV', cv.label, cv.track);
   res.json({ ok: true });
@@ -441,7 +442,7 @@ app.get('/api/admin/backup', requireOwner, (req, res) => {
 });
 
 const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 150 * 1024 * 1024 } });
-app.post('/api/admin/restore', requireOwner, restoreUpload.single('file'), (req, res) => {
+app.post('/api/admin/restore', requireOwner, restoreUpload.single('file'), async (req, res) => {
   let backup: any;
   try { backup = JSON.parse(req.file?.buffer.toString('utf8') ?? ''); } catch { return res.status(400).json({ error: 'That file is not a Job Hub backup' }); }
   const next = backup?.db;
@@ -451,6 +452,7 @@ app.post('/api/admin/restore', requireOwner, restoreUpload.single('file'), (req,
   for (const [name, b64] of Object.entries<string>(backup.files ?? {})) {
     if (!/^[\w.-]+$/.test(name)) continue; // plain file names only
     fs.writeFileSync(path.join(UPLOAD_DIR, name), Buffer.from(b64, 'base64'));
+    await storeFile(name);
   }
   replaceDb({ ...next, sessions: {} });
   res.setHeader('Set-Cookie', 'jh_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
