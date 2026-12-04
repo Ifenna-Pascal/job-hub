@@ -1,0 +1,221 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Bell, CalendarClock, ExternalLink, FileText, KanbanSquare, List, PenLine, Plus, Search, Trash2 } from 'lucide-react';
+import { api, STAGES, type Application, type CvFile, type Site, type Stage } from '../api';
+import { Empty, Field, Modal, PageHeader, STAGE_META, Tabs, TrackEyebrow, fmtDate, timeAgo, today, useToast, useTrack } from '../components/ui';
+import { DraftModal, LogApplicationModal } from '../components/dialogs';
+
+const BOARD: Stage[] = ['applied', 'assessment', 'interview', 'offer'];
+const isDue = (a: Application) => !!a.followUpAt && a.followUpAt <= today() && BOARD.slice(0, 3).includes(a.stage);
+
+export default function Applications() {
+  const track = useTrack();
+  const toast = useToast();
+  const [apps, setApps] = useState<Application[] | null>(null);
+  const [cvs, setCvs] = useState<CvFile[]>([]);
+  const [sites, setSites] = useState<Site[]>([]);
+  const [view, setView] = useState<'board' | 'list'>('board');
+  const [q, setQ] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const [open, setOpen] = useState<Application | null>(null);
+  const [dragOver, setDragOver] = useState<Stage | null>(null);
+
+  useEffect(() => {
+    setApps(null);
+    api.applications(track).then(setApps);
+    api.bank(track).then((b) => setCvs(b.cvs));
+    api.sites(track).then(setSites);
+  }, [track]);
+
+  const filtered = useMemo(
+    () => (apps ?? []).filter((a) => `${a.title} ${a.company}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.appliedAt.localeCompare(a.appliedAt)),
+    [apps, q],
+  );
+  const due = (apps ?? []).filter(isDue);
+
+  const update = async (a: Application, patch: Partial<Application>) => {
+    const next = await api.updateApplication(a.id, patch);
+    setApps((list) => list?.map((x) => (x.id === a.id ? next : x)) ?? null);
+    setOpen((o) => (o?.id === a.id ? next : o));
+    if (patch.stage) toast(`Moved to ${STAGE_META[patch.stage].label}`);
+  };
+  const remove = async (a: Application) => {
+    if (!confirm(`Delete "${a.title}"?`)) return;
+    await api.deleteApplication(a.id);
+    setApps((list) => list?.filter((x) => x.id !== a.id) ?? null);
+    setOpen(null);
+  };
+
+  const closed = filtered.filter((a) => a.stage === 'rejected' || a.stage === 'withdrawn');
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={<TrackEyebrow track={track} />}
+        title="Applications"
+        subtitle="Every application, from applied to offer — with follow-up reminders."
+        actions={
+          <>
+            <button className="btn-outline" onClick={() => setDrafting(true)}><PenLine size={15} /> Writing assistant</button>
+            <button className="btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add application</button>
+          </>
+        }
+      />
+
+      {due.length > 0 && (
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-amber-400/20 bg-amber-500/[0.07] px-4 py-3 text-sm text-amber-100">
+          <Bell size={16} className="text-amber-300" />
+          <span><b>{due.length}</b> follow-up{due.length > 1 ? 's' : ''} due: {due.slice(0, 3).map((a) => a.title).join(', ')}{due.length > 3 ? '…' : ''}</span>
+        </div>
+      )}
+
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <Tabs value={view} onChange={setView} items={[{ id: 'board', label: <><KanbanSquare size={14} /> Board</> }, { id: 'list', label: <><List size={14} /> List</>, count: apps?.length }]} />
+        <div className="relative w-full sm:w-64">
+          <Search size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-500" />
+          <input className="input pl-9" placeholder="Search applications" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+      </div>
+
+      {apps && !apps.length ? (
+        <Empty icon={<KanbanSquare size={22} />} title="No applications yet">Log one from Job Scout (✓ on a job) or add one manually.</Empty>
+      ) : view === 'board' ? (
+        <>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {BOARD.map((stage) => {
+              const items = filtered.filter((a) => a.stage === stage);
+              return (
+                <div
+                  key={stage}
+                  onDragOver={(e) => { e.preventDefault(); setDragOver(stage); }}
+                  onDragLeave={() => setDragOver(null)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(null);
+                    const a = apps?.find((x) => x.id === e.dataTransfer.getData('text/plain'));
+                    if (a && a.stage !== stage) update(a, { stage });
+                  }}
+                  className={`flex min-h-64 flex-col rounded-2xl border p-2.5 transition ${dragOver === stage ? 'border-violet-400/40 bg-violet-500/[0.05]' : 'border-white/[0.06] bg-white/[0.015]'}`}
+                >
+                  <div className="mb-2 flex items-center justify-between px-1.5 py-1">
+                    <span className="flex items-center gap-2 text-sm font-medium text-zinc-200"><span className={`h-2 w-2 rounded-full ${STAGE_META[stage].dot}`} />{STAGE_META[stage].label}</span>
+                    <span className="font-mono text-xs text-zinc-500">{items.length}</span>
+                  </div>
+                  <div className="flex flex-1 flex-col gap-2">
+                    {items.map((a) => <AppCard key={a.id} a={a} onOpen={() => setOpen(a)} />)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {closed.length > 0 && (
+            <div className="mt-6">
+              <p className="label mb-2">Closed</p>
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{closed.map((a) => <AppCard key={a.id} a={a} onOpen={() => setOpen(a)} />)}</div>
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead>
+                <tr className="border-b border-white/[0.06] text-left text-[11px] tracking-[0.08em] text-zinc-500 uppercase">
+                  <th className="px-4 py-3 font-medium">Role</th><th className="px-4 py-3 font-medium">Stage</th><th className="px-4 py-3 font-medium">Applied</th><th className="px-4 py-3 font-medium">Follow up</th><th className="px-4 py-3 font-medium">CV</th><th className="px-4 py-3 font-medium">By</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.04]">
+                {filtered.map((a) => (
+                  <tr key={a.id} onClick={() => setOpen(a)} className="cursor-pointer transition hover:bg-white/[0.025]">
+                    <td className="px-4 py-3"><p className="font-medium text-zinc-100">{a.title}</p><p className="text-xs text-zinc-500">{a.company}</p></td>
+                    <td className="px-4 py-3"><span className={`chip ${STAGE_META[a.stage].cls}`}>{STAGE_META[a.stage].label}</span></td>
+                    <td className="px-4 py-3 font-mono text-xs text-zinc-400">{fmtDate(a.appliedAt)}</td>
+                    <td className={`px-4 py-3 font-mono text-xs ${isDue(a) ? 'text-amber-300' : 'text-zinc-400'}`}>{a.followUpAt ? fmtDate(a.followUpAt) : '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-400">{cvs.find((c) => c.id === a.cvId)?.label ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-400">{a.createdBy}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {adding && <LogApplicationModal track={track} onClose={() => setAdding(false)} onSaved={(a) => setApps((l) => [...(l ?? []), a])} />}
+      {drafting && <DraftModal track={track} onClose={() => setDrafting(false)} />}
+      {open && <AppDetail a={open} cvs={cvs} sites={sites} onClose={() => setOpen(null)} onUpdate={(p) => update(open, p)} onDelete={() => remove(open)} />}
+    </>
+  );
+}
+
+function AppCard({ a, onOpen }: { a: Application; onOpen: () => void }) {
+  return (
+    <div
+      draggable
+      onDragStart={(e) => e.dataTransfer.setData('text/plain', a.id)}
+      onClick={onOpen}
+      className="cursor-grab rounded-xl border border-white/[0.07] bg-panel/80 p-3 shadow-sm transition hover:border-white/[0.14] active:cursor-grabbing"
+    >
+      <p className="text-sm leading-snug font-medium text-zinc-100">{a.title}</p>
+      <p className="mt-0.5 truncate text-xs text-zinc-500">{a.company || '—'}{a.pay ? ` · ${a.pay}` : ''}</p>
+      <div className="mt-2.5 flex items-center justify-between text-[11px] text-zinc-500">
+        <span>{timeAgo(a.appliedAt)}</span>
+        {a.followUpAt && BOARD.slice(0, 3).includes(a.stage) && (
+          <span className={`flex items-center gap-1 ${isDue(a) ? 'text-amber-300' : ''}`}><CalendarClock size={11} />{fmtDate(a.followUpAt)}</span>
+        )}
+        {(a.stage === 'rejected' || a.stage === 'withdrawn') && <span className={`chip ${STAGE_META[a.stage].cls}`}>{STAGE_META[a.stage].label}</span>}
+      </div>
+    </div>
+  );
+}
+
+function AppDetail({ a, cvs, sites, onClose, onUpdate, onDelete }: { a: Application; cvs: CvFile[]; sites: Site[]; onClose: () => void; onUpdate: (p: Partial<Application>) => void; onDelete: () => void }) {
+  const [notes, setNotes] = useState(a.notes);
+  const cv = cvs.find((c) => c.id === a.cvId);
+  return (
+    <Modal title={a.title} onClose={onClose} wide footer={<><button className="btn-danger mr-auto" onClick={onDelete}><Trash2 size={14} /> Delete</button><button className="btn-primary" onClick={() => { if (notes !== a.notes) onUpdate({ notes }); onClose(); }}>Done</button></>}>
+      <div className="mb-5 flex flex-wrap items-center gap-3 text-sm text-zinc-400">
+        <span>{a.company}</span>
+        {a.pay && <span className="chip bg-emerald-500/10 font-mono text-emerald-300 ring-emerald-400/20">{a.pay}</span>}
+        {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-zinc-300 hover:text-white"><ExternalLink size={13} /> Open posting</a>}
+        {cv && <a href={`/api/cvs/${cv.id}/file`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-zinc-300 hover:text-white"><FileText size={13} /> {cv.label}</a>}
+      </div>
+
+      <p className="label">Stage</p>
+      <div className="mb-5 flex flex-wrap gap-1.5">
+        {STAGES.map((s) => (
+          <button key={s} onClick={() => onUpdate({ stage: s })} className={`chip transition ${a.stage === s ? STAGE_META[s].cls : 'bg-transparent text-zinc-500 ring-white/10 hover:text-zinc-200'}`}>
+            {STAGE_META[s].label}
+          </button>
+        ))}
+      </div>
+
+      <div className="mb-5 grid gap-4 sm:grid-cols-3">
+        <Field label="Follow up on"><input className="input" type="date" value={a.followUpAt ?? ''} onChange={(e) => onUpdate({ followUpAt: e.target.value || null })} /></Field>
+        <Field label="CV used">
+          <select className="input" value={a.cvId ?? ''} onChange={(e) => onUpdate({ cvId: e.target.value || null })}>
+            <option value="">—</option>{cvs.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Job site">
+          <select className="input" value={a.siteId ?? ''} onChange={(e) => onUpdate({ siteId: e.target.value || null })}>
+            <option value="">—</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </Field>
+      </div>
+
+      <Field label="Notes" className="mb-5"><textarea className="input min-h-24" value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== a.notes && onUpdate({ notes })} /></Field>
+
+      <p className="label">History</p>
+      <ol className="relative ml-1.5 space-y-3 border-l border-white/[0.08] pl-4">
+        {[...a.history].reverse().map((h, i) => (
+          <li key={i} className="relative text-sm">
+            <span className={`absolute top-1.5 -left-[21px] h-2 w-2 rounded-full ring-4 ring-panel ${STAGE_META[h.stage].dot}`} />
+            <span className="text-zinc-200">{STAGE_META[h.stage].label}</span>
+            <span className="text-zinc-500"> · {fmtDate(h.at)} · {h.by}</span>
+          </li>
+        ))}
+      </ol>
+    </Modal>
+  );
+}

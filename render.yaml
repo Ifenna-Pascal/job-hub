@@ -1,0 +1,22 @@
+# Render Blueprint: one web service runs the API and serves the built React app.
+services:
+  - type: web
+    name: job-hub
+    runtime: node
+    plan: starter          # always on, so the 2-hourly job scout keeps running
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/auth/status
+    disk:
+      name: job-hub-data   # db.json + uploaded CVs survive restarts and deploys
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: DATA_DIR
+        value: /var/data
+      - key: SETUP_CODE    # needed once, to create the owner account
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false        # optional: paste in the Render dashboard for AI drafts

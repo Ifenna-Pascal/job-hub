@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --color-ink: #07070a;
+  --color-panel: #0d0d12;
+}
+
+:root { color-scheme: dark; }
+
+body {
+  @apply min-h-screen bg-ink font-sans text-zinc-200 antialiased;
+  background-image:
+    radial-gradient(1100px 520px at 12% -8%, rgb(124 58 237 / 0.13), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgb(34 211 238 / 0.06), transparent 55%);
+  background-attachment: fixed;
+}
+
+::selection { background: rgb(139 92 246 / 0.35); }
+* { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.12) transparent; }
+
+@utility card { @apply rounded-2xl border border-white/[0.07] bg-white/[0.025] shadow-[inset_0_1px_0_0_rgb(255_255_255/0.04)] backdrop-blur-sm; }
+@utility card-hover { @apply transition duration-200 hover:border-white/[0.13] hover:bg-white/[0.04]; }
+@utility input { @apply w-full rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-500 focus:border-violet-400/50 focus:bg-white/[0.05] focus:ring-4 focus:ring-violet-500/10; }
+@utility btn { @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium whitespace-nowrap transition duration-150 disabled:pointer-events-none disabled:opacity-40; }
+@utility btn-primary { @apply btn bg-gradient-to-b from-violet-500 to-violet-600 text-white shadow-[inset_0_1px_0_0_rgb(255_255_255/0.18),0_8px_24px_-10px_rgb(124_58_237/0.8)] hover:from-violet-400 hover:to-violet-500; }
+@utility btn-ghost { @apply btn text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100; }
+@utility btn-outline { @apply btn border border-white/[0.09] bg-white/[0.03] text-zinc-200 hover:border-white/[0.15] hover:bg-white/[0.07]; }
+@utility btn-danger { @apply btn text-rose-300 hover:bg-rose-500/10; }
+@utility label { @apply mb-1.5 block text-[11px] font-medium tracking-[0.08em] text-zinc-500 uppercase; }
+@utility chip { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset; }
+
+@keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@utility animate-slide-in { animation: slide-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@utility animate-fade-in { animation: fade-in 0.18s ease-out; }
+@keyframes rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+@utility animate-rise { animation: rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }

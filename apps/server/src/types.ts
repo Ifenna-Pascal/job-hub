@@ -1,0 +1,200 @@
+export type Track = 'ai' | 'frontend';
+export const TRACKS: Track[] = ['ai', 'frontend'];
+
+export interface Profile {
+  fullName: string;
+  headline: string;
+  email: string;
+  phone: string;
+  location: string;
+  linkedin: string;
+  github: string;
+  portfolio: string;
+  hourlyRate: string;
+  availability: string;
+  assistantNotes: string;
+}
+
+export interface KV { id: string; label: string; value: string }
+export interface Answer { id: string; question: string; answer: string }
+export type DraftKind = 'cover_letter' | 'answer' | 'pitch';
+export interface Draft {
+  id: string;
+  kind: DraftKind;
+  question: string;
+  jobId: string | null;
+  jobTitle: string;
+  company: string;
+  text: string;
+  ai: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+export interface Bank { profile: Profile; customFields: KV[]; answers: Answer[]; drafts: Draft[] }
+
+export interface CvFile {
+  id: string;
+  track: Track;
+  label: string;
+  fileName: string;
+  storedName: string;
+  uploadedAt: string;
+  isDefault: boolean;
+  text?: string;
+}
+
+export interface LinkItem { id: string; label: string; url: string }
+export interface Hint { id: string; text: string; done: boolean }
+export interface Earning { id: string; date: string; amount: number; currency: 'USD' | 'NGN'; hours: number | null; note: string }
+export interface Assessment { id: string; name: string; date: string; status: 'pending' | 'passed' | 'failed'; score: string; note: string }
+
+export type SiteStatus = 'not_started' | 'applied' | 'in_review' | 'onboarding' | 'active' | 'rejected';
+export type Region = 'nigerian' | 'global';
+
+export interface Site {
+  id: string;
+  track: Track;
+  region: Region;
+  name: string;
+  url: string;
+  status: SiteStatus;
+  accountEmail: string;
+  notes: string;
+  links: LinkItem[];
+  hints: Hint[];
+  earnings: Earning[];
+  assessments: Assessment[];
+  /** X / Twitter handle without @ — often the fastest source of news for a platform. */
+  twitter: string;
+  updates: SiteUpdate[];
+  updatedAt: string;
+}
+
+export interface SiteUpdate { id: string; date: string; text: string; url: string; by: string }
+export interface Tweet { id: string; text: string; createdAt: string; url: string; likes?: number; reposts?: number }
+
+export type JobSource = 'telegram' | 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'company' | 'remotive' | 'jobicy' | 'himalayas';
+
+export interface Job {
+  id: string;
+  source: JobSource;
+  sources: JobSource[];
+  channel?: string;
+  /** The AI platform / company that is hiring (company boards set it; otherwise derived from company). */
+  platform?: string;
+  tracks: Track[];
+  title: string;
+  company: string;
+  pay: string;
+  payMin: number | null;
+  payMax: number | null;
+  applyUrl: string;
+  sourceUrl: string;
+  detailUrl?: string;
+  location?: string;
+  category?: string;
+  type?: string;
+  tags: string[];
+  overview: string;
+  postedAt: string;
+  firstSeenAt: string;
+}
+
+export interface JobDetails {
+  sections: { heading: string; paragraphs: string[]; bullets: string[] }[];
+  fetchedAt: string;
+  v?: number;
+}
+
+export type JobStatus = 'saved' | 'applied' | 'hidden';
+
+export interface Keyword { term: string; weight: number }
+export interface FilterSettings { include: Keyword[]; exclude: Keyword[]; minScore: number }
+
+export type Stage = 'applied' | 'assessment' | 'interview' | 'offer' | 'rejected' | 'withdrawn';
+export const STAGES: Stage[] = ['applied', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn'];
+
+export interface Application {
+  id: string;
+  track: Track;
+  jobId: string | null;
+  siteId: string | null;
+  title: string;
+  company: string;
+  url: string;
+  pay: string;
+  stage: Stage;
+  cvId: string | null;
+  appliedAt: string;
+  followUpAt: string | null;
+  notes: string;
+  history: { stage: Stage; at: string; by: string }[];
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  username: string;
+  role: 'owner' | 'assistant';
+  salt: string;
+  hash: string;
+  createdAt: string;
+}
+
+export interface Activity {
+  id: string;
+  at: string;
+  userId: string;
+  userName: string;
+  action: string;
+  detail: string;
+  track?: Track;
+}
+
+export interface TelegramChannel { id: string; name: string; track: Track; enabled: boolean }
+
+export type Ats = 'ashby' | 'greenhouse' | 'lever';
+export interface CompanyBoard { id: string; name: string; ats: Ats; slug: string; track: Track; enabled: boolean }
+
+export interface Sources {
+  telegramChannels: TelegramChannel[];
+  companyBoards: CompanyBoard[];
+  myremotejobs: boolean;
+  remoteok: boolean;
+  weworkremotely: boolean;
+  remotive: boolean;
+  jobicy: boolean;
+  himalayas: boolean;
+}
+
+export interface NotifySettings {
+  enabled: boolean;
+  botToken: string;
+  chatId: string;
+  tracks: Track[];
+}
+
+export interface DB {
+  version: 2;
+  users: User[];
+  sessions: Record<string, { userId: string; createdAt: string }>;
+  banks: Record<Track, Bank>;
+  cvs: CvFile[];
+  sites: Site[];
+  jobs: Record<string, Job>;
+  jobDetails: Record<string, JobDetails>;
+  jobState: Record<string, { status: JobStatus; at: string }>;
+  applications: Application[];
+  filters: Record<Track, FilterSettings>;
+  sources: Sources;
+  notify: NotifySettings;
+  notified: string[];
+  ai: { apiKey: string };
+  x: { bearerToken: string };
+  tweetCache: Record<string, { at: string; tweets: Tweet[]; error?: string }>;
+  activity: Activity[];
+  lastScrape: { at: string; counts: Record<string, number>; errors: string[] } | null;
+}

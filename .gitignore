@@ -1,0 +1,8 @@
+node_modules
+dist
+*.tsbuildinfo
+.DS_Store
+.env*
+# Runtime data: accounts, password hashes, CVs, backups. Never commit.
+apps/server/data/
+.claude/

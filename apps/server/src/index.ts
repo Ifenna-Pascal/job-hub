@@ -1,0 +1,475 @@
+import express, { type Request, type Response } from 'express';
+import multer from 'multer';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { db, replaceDb, save, UPLOAD_DIR } from './db.js';
+import { authRoutes, log, requireAuth, requireOwner } from './auth.js';
+import { scoreJob } from './match.js';
+import { DETAILS_VERSION, isMatch, isScraping, markAllNotified, scrape } from './scout.js';
+import { fetchMyRemoteJobsDetails } from './scrapers/myremotejobs.js';
+import { fetchGenericDetails } from './scrapers/generic.js';
+import { channelSlug } from './scrapers/telegram.js';
+import { sendTelegram } from './notify.js';
+import { cvText, draft, type DraftKind } from './ai.js';
+import { makeSite, uid } from './seed.js';
+import { cleanHandle, latestTweets } from './x.js';
+import { STAGES, TRACKS, type Application, type Draft, type Job, type JobStatus, type Site, type Stage, type Track } from './types.js';
+
+const app = express();
+app.use(express.json({ limit: '2mb' }));
+
+authRoutes(app);
+app.use('/api', requireAuth);
+
+const now = () => new Date().toISOString();
+function track(req: Request, res: Response): Track | null {
+  const t = (req.params.track ?? req.query.track ?? req.body?.track) as Track;
+  if (!TRACKS.includes(t)) { res.status(400).json({ error: 'Unknown track' }); return null; }
+  return t;
+}
+const LABEL: Record<Track, string> = { ai: 'AI', frontend: 'Front-end' };
+
+/* ---------------- Info bank ---------------- */
+
+app.get('/api/:track/bank', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  res.json({ ...db.banks[t], cvs: db.cvs.filter((c) => c.track === t).map(({ text: _t, ...c }) => c) });
+});
+
+app.put('/api/:track/bank', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  const { profile, customFields, answers } = req.body ?? {};
+  const bank = db.banks[t];
+  if (profile) bank.profile = { ...bank.profile, ...profile };
+  if (Array.isArray(customFields)) bank.customFields = customFields;
+  if (Array.isArray(answers)) bank.answers = answers;
+  save();
+  res.json({ ok: true });
+});
+
+/* ---------------- CV versions ---------------- */
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (_req, file, cb) => cb(null, `cv-${Date.now()}${path.extname(file.originalname).toLowerCase() || '.pdf'}`),
+  }),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+app.post('/api/:track/cvs', upload.single('file'), (req, res) => {
+  const t = track(req, res); if (!t) return;
+  if (!req.file) return res.status(400).json({ error: 'No file' });
+  const first = !db.cvs.some((c) => c.track === t);
+  const cv = { id: uid(), track: t, label: String(req.body?.label || req.file.originalname.replace(/\.[^.]+$/, '')), fileName: req.file.originalname, storedName: req.file.filename, uploadedAt: now(), isDefault: first };
+  db.cvs.push(cv);
+  save();
+  log(req, 'Uploaded CV', cv.label, t);
+  void cvText(cv);
+  res.json(cv);
+});
+
+app.put('/api/cvs/:id', (req, res) => {
+  const cv = db.cvs.find((c) => c.id === req.params.id);
+  if (!cv) return res.status(404).end();
+  if (typeof req.body?.label === 'string') cv.label = req.body.label;
+  if (req.body?.isDefault) for (const c of db.cvs) if (c.track === cv.track) c.isDefault = c.id === cv.id;
+  save();
+  res.json(cv);
+});
+
+app.delete('/api/cvs/:id', (req, res) => {
+  const cv = db.cvs.find((c) => c.id === req.params.id);
+  if (!cv) return res.status(404).end();
+  db.cvs = db.cvs.filter((c) => c.id !== cv.id);
+  if (cv.isDefault) { const next = db.cvs.find((c) => c.track === cv.track); if (next) next.isDefault = true; }
+  if (!db.cvs.some((c) => c.storedName === cv.storedName)) fs.rm(path.join(UPLOAD_DIR, cv.storedName), () => {});
+  save();
+  log(req, 'Deleted CV', cv.label, cv.track);
+  res.json({ ok: true });
+});
+
+app.get('/api/cvs/:id/file', (req, res) => {
+  const cv = db.cvs.find((c) => c.id === req.params.id);
+  const file = cv && path.join(UPLOAD_DIR, cv.storedName);
+  if (!cv || !file || !fs.existsSync(file)) return res.status(404).end();
+  res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${cv.fileName.replace(/"/g, '')}"`);
+  res.sendFile(file);
+});
+
+/* ---------------- Job sites ---------------- */
+
+app.get('/api/:track/sites', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  res.json(db.sites.filter((s) => s.track === t));
+});
+
+app.get('/api/sites/:id', (req, res) => {
+  const site = db.sites.find((s) => s.id === req.params.id);
+  site ? res.json(site) : res.status(404).end();
+});
+
+app.post('/api/:track/sites', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  const site = makeSite(t, req.body?.region === 'global' ? 'global' : 'nigerian', String(req.body?.name || 'New site'), String(req.body?.url || ''));
+  db.sites.push(site);
+  save();
+  log(req, 'Added site', site.name, t);
+  res.json(site);
+});
+
+app.put('/api/sites/:id', (req, res) => {
+  const i = db.sites.findIndex((s) => s.id === req.params.id);
+  if (i < 0) return res.status(404).end();
+  const before = db.sites[i];
+  const next: Site = { ...before, ...req.body, id: before.id, track: before.track, updatedAt: now() };
+  next.twitter = cleanHandle(String(next.twitter ?? ''));
+  db.sites[i] = next;
+  save();
+  if (before.status !== next.status) log(req, 'Site status', `${next.name}: ${before.status.replace('_', ' ')} → ${next.status.replace('_', ' ')}`, next.track);
+  if (next.earnings.length > before.earnings.length) {
+    const e = next.earnings[next.earnings.length - 1];
+    log(req, 'Logged earnings', `${next.name}: ${e.currency} ${e.amount}`, next.track);
+  }
+  if ((next.updates?.length ?? 0) > (before.updates?.length ?? 0)) log(req, 'Pinned an update', `${next.name}: ${next.updates[0].text.slice(0, 80)}`, next.track);
+  if (next.assessments.length > before.assessments.length) log(req, 'Logged assessment', `${next.name}: ${next.assessments.at(-1)!.name}`, next.track);
+  res.json(next);
+});
+
+app.get('/api/sites/:id/tweets', async (req, res) => {
+  const site = db.sites.find((s) => s.id === req.params.id);
+  if (!site) return res.status(404).end();
+  if (!site.twitter) return res.json({ tweets: [], at: now(), noHandle: true });
+  res.json(await latestTweets(site.twitter, req.query.force === '1'));
+});
+
+app.delete('/api/sites/:id', requireOwner, (req, res) => {
+  const site = db.sites.find((s) => s.id === req.params.id);
+  db.sites = db.sites.filter((s) => s.id !== req.params.id);
+  save();
+  if (site) log(req, 'Deleted site', site.name, site.track);
+  res.json({ ok: true });
+});
+
+/* ---------------- Job scout ---------------- */
+
+app.get('/api/:track/jobs', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  const applied = new Map(db.applications.filter((a) => a.jobId && a.track === t).map((a) => [a.jobId!, a.id]));
+  const names = new Map<string, string>();
+  const jobs = Object.values(db.jobs)
+    .filter((j) => j.tracks?.includes(t))
+    .map((j) => ({ ...j, platform: platformOf(j, names), match: scoreJob(j, db.filters[t]), status: db.jobState[j.id]?.status ?? null, applicationId: applied.get(j.id) ?? null }));
+  res.json({ jobs, minScore: db.filters[t].minScore, lastScrape: db.lastScrape, scraping: isScraping() });
+});
+
+/** Group spelling variants of one hiring platform ("micro1", "Micro1", "micro1 AI") under one name. */
+function platformOf(j: Job, names: Map<string, string>) {
+  const raw = (j.platform || j.company || '').trim();
+  if (!raw) return 'Other';
+  const key = raw.toLowerCase().replace(/\(.*?\)|\b(inc|llc|ltd|technologies|labs|ai|\.ai|\.com)\b|[^a-z0-9]/g, '') || raw.toLowerCase();
+  if (!names.has(key)) names.set(key, raw);
+  return names.get(key)!;
+}
+
+app.post('/api/jobs/refresh', async (req, res) => {
+  try { log(req, 'Refreshed jobs', ''); await scrape(); res.json({ ok: true, lastScrape: db.lastScrape }); }
+  catch (e) { res.status(500).json({ error: (e as Error).message }); }
+});
+
+app.get('/api/jobs/:id/details', async (req, res) => {
+  const job = db.jobs[req.params.id];
+  if (!job) return res.status(404).end();
+  const cached = db.jobDetails[job.id];
+  if (cached && cached.sections.length && cached.v === DETAILS_VERSION) return res.json(cached);
+  try {
+    const details = job.detailUrl ? await fetchMyRemoteJobsDetails(job.detailUrl) : await fetchGenericDetails(job.applyUrl);
+    db.jobDetails[job.id] = { ...details, v: DETAILS_VERSION };
+    save();
+    res.json(details);
+  } catch (e) {
+    res.json({ sections: [], fetchedAt: now(), error: (e as Error).message });
+  }
+});
+
+app.put('/api/jobs/:id/state', (req, res) => {
+  const status = req.body?.status as JobStatus | null;
+  const job = db.jobs[req.params.id];
+  if (!status) delete db.jobState[req.params.id];
+  else db.jobState[req.params.id] = { status, at: now() };
+  save();
+  if (job && status === 'saved') log(req, 'Saved job', `${job.title} — ${job.company}`);
+  res.json({ ok: true });
+});
+
+app.get('/api/:track/filter', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  res.json(db.filters[t]);
+});
+app.put('/api/:track/filter', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  db.filters[t] = { ...db.filters[t], ...req.body };
+  save();
+  log(req, 'Updated match rules', LABEL[t], t);
+  res.json(db.filters[t]);
+});
+
+/* ---------------- Applications (tracker) ---------------- */
+
+app.get('/api/:track/applications', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  res.json(db.applications.filter((a) => a.track === t));
+});
+
+app.post('/api/:track/applications', (req, res) => {
+  const t = track(req, res); if (!t) return;
+  const b = req.body ?? {};
+  const job = b.jobId ? db.jobs[b.jobId] : undefined;
+  const at = b.appliedAt ? new Date(b.appliedAt).toISOString() : now();
+  const appl: Application = {
+    id: uid(),
+    track: t,
+    jobId: job?.id ?? null,
+    siteId: b.siteId ?? null,
+    title: String(b.title || job?.title || 'Untitled role'),
+    company: String(b.company ?? job?.company ?? ''),
+    url: String(b.url ?? job?.applyUrl ?? ''),
+    pay: String(b.pay ?? job?.pay ?? ''),
+    stage: 'applied',
+    cvId: b.cvId ?? db.cvs.find((c) => c.track === t && c.isDefault)?.id ?? null,
+    appliedAt: at,
+    followUpAt: b.followUpAt ?? new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10),
+    notes: String(b.notes ?? ''),
+    history: [{ stage: 'applied', at, by: req.user!.name }],
+    createdBy: req.user!.name,
+    updatedAt: now(),
+  };
+  db.applications.push(appl);
+  if (job) db.jobState[job.id] = { status: 'applied', at };
+  save();
+  log(req, 'Applied', `${appl.title}${appl.company ? ` — ${appl.company}` : ''}`, t);
+  res.json(appl);
+});
+
+app.put('/api/applications/:id', (req, res) => {
+  const appl = db.applications.find((a) => a.id === req.params.id);
+  if (!appl) return res.status(404).end();
+  const b = req.body ?? {};
+  for (const k of ['title', 'company', 'url', 'pay', 'notes', 'cvId', 'siteId', 'followUpAt'] as const) if (k in b) (appl as unknown as Record<string, unknown>)[k] = b[k];
+  if (b.stage && STAGES.includes(b.stage) && b.stage !== appl.stage) {
+    log(req, 'Moved application', `${appl.title}: ${appl.stage} → ${b.stage}`, appl.track);
+    appl.stage = b.stage as Stage;
+    appl.history.push({ stage: appl.stage, at: now(), by: req.user!.name });
+  }
+  appl.updatedAt = now();
+  save();
+  res.json(appl);
+});
+
+app.delete('/api/applications/:id', (req, res) => {
+  const appl = db.applications.find((a) => a.id === req.params.id);
+  if (!appl) return res.status(404).end();
+  db.applications = db.applications.filter((a) => a.id !== appl.id);
+  if (appl.jobId && db.jobState[appl.jobId]?.status === 'applied') delete db.jobState[appl.jobId];
+  save();
+  log(req, 'Deleted application', appl.title, appl.track);
+  res.json({ ok: true });
+});
+
+/* ---------------- AI drafts ---------------- */
+
+app.post('/api/:track/draft', async (req, res) => {
+  const t = track(req, res); if (!t) return;
+  const kind = (['cover_letter', 'answer', 'pitch'].includes(req.body?.kind) ? req.body.kind : 'cover_letter') as DraftKind;
+  const job = req.body?.jobId ? db.jobs[req.body.jobId] : undefined;
+  if (job && !db.jobDetails[job.id]?.sections.length) {
+    try { db.jobDetails[job.id] = { ...(job.detailUrl ? await fetchMyRemoteJobsDetails(job.detailUrl) : await fetchGenericDetails(job.applyUrl)), v: DETAILS_VERSION }; } catch { /* draft from overview */ }
+  }
+  const result = await draft({ track: t, kind, job, question: req.body?.question, cvId: req.body?.cvId });
+  if (result.ai) log(req, 'Drafted with AI', `${kind.replace('_', ' ')}${job ? ` — ${job.title}` : ''}`, t);
+  const saved: Draft = {
+    id: uid(),
+    kind,
+    question: kind === 'answer' ? String(req.body?.question ?? '').trim() : '',
+    jobId: job?.id ?? null,
+    jobTitle: job?.title ?? String(req.body?.jobTitle ?? ''),
+    company: job?.company ?? String(req.body?.company ?? ''),
+    text: result.text,
+    ai: result.ai,
+    createdAt: now(),
+    updatedAt: now(),
+    createdBy: req.user!.name,
+  };
+  db.banks[t].drafts.unshift(saved);
+  save();
+  res.json({ ...result, draft: saved });
+});
+
+app.put('/api/drafts/:id', (req, res) => {
+  for (const t of TRACKS) {
+    const d = db.banks[t].drafts.find((x) => x.id === req.params.id);
+    if (!d) continue;
+    if (typeof req.body?.text === 'string') d.text = req.body.text;
+    if (typeof req.body?.question === 'string') d.question = req.body.question;
+    d.updatedAt = now();
+    save();
+    return res.json(d);
+  }
+  res.status(404).end();
+});
+
+app.delete('/api/drafts/:id', (req, res) => {
+  for (const t of TRACKS) db.banks[t].drafts = db.banks[t].drafts.filter((x) => x.id !== req.params.id);
+  save();
+  res.json({ ok: true });
+});
+
+/* ---------------- Overview / activity ---------------- */
+
+app.get('/api/overview', (_req, res) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const perTrack = Object.fromEntries(
+    TRACKS.map((t) => {
+      const jobs = Object.values(db.jobs).filter((j) => isMatch(j, t) && db.jobState[j.id]?.status !== 'hidden');
+      const apps = db.applications.filter((a) => a.track === t);
+      const sites = db.sites.filter((s) => s.track === t);
+      return [t, {
+        matches: jobs.length,
+        newMatches: jobs.filter((j) => Date.now() - new Date(j.postedAt).getTime() < 864e5).length,
+        latest: jobs.sort((a, b) => +new Date(b.postedAt) - +new Date(a.postedAt)).slice(0, 4).map((j) => ({ id: j.id, title: j.title, company: j.company, pay: j.pay, postedAt: j.postedAt, applyUrl: j.applyUrl })),
+        applications: Object.fromEntries(STAGES.map((s) => [s, apps.filter((a) => a.stage === s).length])),
+        sites: sites.length,
+        activeSites: sites.filter((s) => s.status === 'active' || s.status === 'onboarding').length,
+      }];
+    }),
+  );
+  const followUps = db.applications
+    .filter((a) => a.followUpAt && a.followUpAt <= today && !['rejected', 'withdrawn', 'offer'].includes(a.stage))
+    .sort((a, b) => a.followUpAt!.localeCompare(b.followUpAt!));
+  res.json({ tracks: perTrack, followUps, activity: db.activity.slice(0, 8), lastScrape: db.lastScrape });
+});
+
+app.get('/api/activity', (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 200, 1000);
+  res.json(db.activity.slice(0, limit));
+});
+
+/* ---------------- Settings ---------------- */
+
+app.get('/api/settings', (req, res) => {
+  const owner = req.user!.role === 'owner';
+  res.json({
+    sources: db.sources,
+    notify: { ...db.notify, botToken: db.notify.botToken ? (owner ? db.notify.botToken : '••••••') : '' },
+    ai: { hasKey: !!db.ai.apiKey || !!process.env.ANTHROPIC_API_KEY, keySource: db.ai.apiKey ? 'settings' : process.env.ANTHROPIC_API_KEY ? 'env' : null },
+    x: { hasToken: !!db.x.bearerToken },
+  });
+});
+
+app.put('/api/settings/sources', requireOwner, (req, res) => {
+  const s = req.body ?? {};
+  if (Array.isArray(s.telegramChannels)) {
+    db.sources.telegramChannels = s.telegramChannels
+      .map((c: { id?: string; name: string; track: Track; enabled: boolean }) => ({ id: c.id || uid(), name: channelSlug(String(c.name)), track: TRACKS.includes(c.track) ? c.track : 'ai', enabled: !!c.enabled }))
+      .filter((c: { name: string }) => c.name);
+  }
+  if (Array.isArray(s.companyBoards)) {
+    db.sources.companyBoards = s.companyBoards
+      .map((b: any) => ({
+        id: b.id || uid(),
+        name: String(b.name ?? '').trim(),
+        ats: ['ashby', 'greenhouse', 'lever'].includes(b.ats) ? b.ats : 'greenhouse',
+        slug: String(b.slug ?? '').trim().replace(/^https?:\/\/[^/]+\//, '').split(/[/?#]/)[0],
+        track: TRACKS.includes(b.track) ? b.track : 'ai',
+        enabled: !!b.enabled,
+      }))
+      .filter((b: { name: string; slug: string }) => b.name && b.slug);
+  }
+  for (const k of ['myremotejobs', 'remoteok', 'weworkremotely', 'remotive', 'jobicy', 'himalayas'] as const) if (typeof s[k] === 'boolean') db.sources[k] = s[k];
+  save();
+  log(req, 'Updated job sources', '');
+  res.json(db.sources);
+});
+
+app.put('/api/settings/notify', requireOwner, (req, res) => {
+  const b = req.body ?? {};
+  const wasEnabled = db.notify.enabled;
+  db.notify = {
+    enabled: !!b.enabled,
+    botToken: typeof b.botToken === 'string' ? b.botToken.trim() : db.notify.botToken,
+    chatId: typeof b.chatId === 'string' ? b.chatId.trim() : db.notify.chatId,
+    tracks: Array.isArray(b.tracks) ? b.tracks.filter((t: Track) => TRACKS.includes(t)) : db.notify.tracks,
+  };
+  if (db.notify.enabled && !wasEnabled) markAllNotified();
+  save();
+  log(req, 'Updated Telegram alerts', db.notify.enabled ? 'on' : 'off');
+  res.json({ ok: true });
+});
+
+app.post('/api/settings/notify/test', requireOwner, async (_req, res) => {
+  try { await sendTelegram('✅ Job Hub alerts are connected. New job matches will arrive here.'); res.json({ ok: true }); }
+  catch (e) { res.status(400).json({ error: (e as Error).message }); }
+});
+
+app.put('/api/settings/ai', requireOwner, (req, res) => {
+  db.ai.apiKey = String(req.body?.apiKey ?? '').trim();
+  save();
+  log(req, 'Updated AI key', db.ai.apiKey ? 'set' : 'removed');
+  res.json({ ok: true });
+});
+
+app.put('/api/settings/x', requireOwner, (req, res) => {
+  db.x.bearerToken = String(req.body?.bearerToken ?? '').trim();
+  db.tweetCache = {};
+  save();
+  log(req, 'Updated X token', db.x.bearerToken ? 'set' : 'removed');
+  res.json({ ok: true });
+});
+
+/* ---------------- Backup & restore (owner only) ---------------- */
+
+app.get('/api/admin/backup', requireOwner, (req, res) => {
+  const files: Record<string, string> = {};
+  for (const cv of db.cvs) {
+    const p = path.join(UPLOAD_DIR, cv.storedName);
+    if (!files[cv.storedName] && fs.existsSync(p)) files[cv.storedName] = fs.readFileSync(p).toString('base64');
+  }
+  log(req, 'Downloaded backup', '');
+  res.setHeader('Content-Disposition', `attachment; filename="job-hub-backup-${now().slice(0, 10)}.json"`);
+  res.json({ format: 'job-hub-backup', version: 1, createdAt: now(), db: { ...db, sessions: {} }, files });
+});
+
+const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 150 * 1024 * 1024 } });
+app.post('/api/admin/restore', requireOwner, restoreUpload.single('file'), (req, res) => {
+  let backup: any;
+  try { backup = JSON.parse(req.file?.buffer.toString('utf8') ?? ''); } catch { return res.status(400).json({ error: 'That file is not a Job Hub backup' }); }
+  const next = backup?.db;
+  if (backup?.format !== 'job-hub-backup' || next?.version !== 2 || !Array.isArray(next.users) || !next.users.some((u: any) => u.role === 'owner')) {
+    return res.status(400).json({ error: 'That file is not a Job Hub backup' });
+  }
+  for (const [name, b64] of Object.entries<string>(backup.files ?? {})) {
+    if (!/^[\w.-]+$/.test(name)) continue; // plain file names only
+    fs.writeFileSync(path.join(UPLOAD_DIR, name), Buffer.from(b64, 'base64'));
+  }
+  replaceDb({ ...next, sessions: {} });
+  res.setHeader('Set-Cookie', 'jh_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  res.json({ ok: true, users: next.users.length });
+});
+
+/* ---------------- Static web build (production) ---------------- */
+
+const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+if (fs.existsSync(webDist)) {
+  app.use(express.static(webDist));
+  app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(webDist, 'index.html')));
+}
+
+// API_PORT locally (the dev tooling may set PORT for the web app); hosts like Render set PORT.
+const PORT = Number(process.env.API_PORT) || (process.env.NODE_ENV === 'production' ? Number(process.env.PORT) : 0) || 4000;
+app.listen(PORT, () => {
+  console.log(`API ready on http://localhost:${PORT}`);
+  const stale = !db.lastScrape || Date.now() - new Date(db.lastScrape.at).getTime() > 30 * 60e3;
+  if (stale) scrape().catch((e) => console.error('scrape failed', e));
+  setInterval(() => scrape().catch((e) => console.error('scrape failed', e)), 2 * 60 * 60e3);
+});

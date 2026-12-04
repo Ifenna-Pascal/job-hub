@@ -1,0 +1,113 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GLOBAL_AI_SITES, NIGERIAN_AI_SITES, TWITTER_HANDLES, defaultSources, makeSite, seed, uid } from './seed.js';
+import { TRACKS, type Application, type DB, type Site } from './types.js';
+
+/** Local: apps/server/data. In production point DATA_DIR at a persistent disk (e.g. /var/data on Render). */
+export const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data');
+export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+export const DB_FILE = path.join(DATA_DIR, 'db.json');
+
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** v1 (single AI track, one CV, no auth) → v2. Keeps everything the user already entered. */
+function migrateV1(old: any): DB {
+  const next = seed();
+  next.banks.ai = {
+    profile: { ...next.banks.ai.profile, ...old.profile },
+    customFields: old.customFields ?? next.banks.ai.customFields,
+    answers: old.answers ?? next.banks.ai.answers,
+    drafts: [],
+  };
+  if (old.cv) {
+    next.cvs.push(
+      { id: uid(), track: 'ai', label: 'AI Training CV', fileName: old.cv.fileName, storedName: old.cv.storedName, uploadedAt: old.cv.uploadedAt, isDefault: true },
+      { id: uid(), track: 'frontend', label: 'Main CV', fileName: old.cv.fileName, storedName: old.cv.storedName, uploadedAt: old.cv.uploadedAt, isDefault: true },
+    );
+  }
+
+  // Old AI sites: keep their data; the ones on the user's own list become "Nigerian" and take its naming/order.
+  const oldSites: any[] = old.sites ?? [];
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const upgrade = (s: any, patch: Partial<Site>): Site => ({ earnings: [], assessments: [], ...s, track: 'ai', ...patch });
+  const used = new Set<string>();
+  const nigerian = NIGERIAN_AI_SITES.map(([name, url, hints]) => {
+    const match = oldSites.find((s) => norm(s.name) === norm(name));
+    if (match) { used.add(match.id); return upgrade(match, { name, region: 'nigerian' }); }
+    return makeSite('ai', 'nigerian', name, url, hints);
+  });
+  const globals = oldSites.filter((s) => !used.has(s.id)).map((s) => upgrade(s, { region: 'global' }));
+  for (const [name, url, hints] of GLOBAL_AI_SITES) {
+    if (!globals.some((s) => norm(s.name) === norm(name))) globals.push(makeSite('ai', 'global', name, url, hints));
+  }
+  next.sites = [...nigerian, ...globals, ...next.sites.filter((s) => s.track === 'frontend')];
+
+  for (const j of Object.values<any>(old.jobs ?? {})) next.jobs[j.id] = { ...j, tracks: ['ai'] };
+  next.jobDetails = old.jobDetails ?? {};
+  next.jobState = old.jobState ?? {};
+  if (old.filter) next.filters.ai = old.filter;
+  next.lastScrape = old.lastScrape ?? null;
+
+  for (const [jobId, st] of Object.entries<any>(next.jobState)) {
+    const job = next.jobs[jobId];
+    if (st.status !== 'applied' || !job) continue;
+    const app: Application = {
+      id: uid(), track: 'ai', jobId, siteId: null, title: job.title, company: job.company, url: job.applyUrl, pay: job.pay,
+      stage: 'applied', cvId: next.cvs.find((c) => c.track === 'ai')?.id ?? null, appliedAt: st.at, followUpAt: null,
+      notes: '', history: [{ stage: 'applied', at: st.at, by: 'Owner' }], createdBy: 'Owner', updatedAt: st.at,
+    };
+    next.applications.push(app);
+  }
+  return next;
+}
+
+function load(): DB {
+  if (!fs.existsSync(DB_FILE)) {
+    const fresh = seed();
+    fs.writeFileSync(DB_FILE, JSON.stringify(fresh, null, 2));
+    return fresh;
+  }
+  const raw = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  if (raw.version !== 2) {
+    fs.copyFileSync(DB_FILE, DB_FILE.replace(/\.json$/, `.v1-backup.json`));
+    const migrated = migrateV1(raw);
+    fs.writeFileSync(DB_FILE, JSON.stringify(migrated, null, 2));
+    return migrated;
+  }
+  return backfill({ ...seed(), ...raw });
+}
+
+/** Fill fields added after the store was created, without touching user data. */
+function backfill(d: DB): DB {
+  const def = defaultSources();
+  d.sources = { ...def, ...d.sources, companyBoards: d.sources.companyBoards ?? def.companyBoards };
+  for (const s of d.sites) {
+    s.twitter ??= TWITTER_HANDLES[s.name.toLowerCase()] ?? '';
+    s.updates ??= [];
+  }
+  for (const t of TRACKS) d.banks[t].drafts ??= [];
+  return d;
+}
+
+export const db: DB = load();
+
+let timer: NodeJS.Timeout | null = null;
+/** Debounced, atomic write of the whole store to disk. */
+export function save() {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => {
+    const tmp = DB_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
+    fs.renameSync(tmp, DB_FILE);
+  }, 150);
+}
+
+/** Swap the whole store for a restored backup (keeps the same object so every importer sees it). */
+export function replaceDb(next: DB) {
+  const filled = backfill({ ...seed(), ...next, version: 2 });
+  for (const k of Object.keys(db)) delete (db as unknown as Record<string, unknown>)[k];
+  Object.assign(db, filled);
+  save();
+}
