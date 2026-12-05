@@ -190,7 +190,7 @@ export interface PlannerTask {
   order: number;
 }
 export interface WeekGoal { id: string; week: string; text: string; done: boolean } // week = Monday YYYY-MM-DD
-export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: string }
+export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: string; version?: number }
 
 export interface DB {
   version: 2;

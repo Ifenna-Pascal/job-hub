@@ -31,6 +31,9 @@ const fmt = (k: string, o: Intl.DateTimeFormatOptions) => fromKey(k).toLocaleDat
 type Plan = { tasks: PlannerTask[]; goals: WeekGoal[] };
 type Drop = { date: string; index: number } | null;
 
+/** A day's tasks: open ones first in their own order, ticked ones sink to the bottom. */
+const byDisplay = (a: PlannerTask, b: PlannerTask) => Number(a.done) - Number(b.done) || a.order - b.order;
+
 export default function Planner() {
   const track = useTrack();
   const toast = useToast();
@@ -69,7 +72,7 @@ export default function Planner() {
   if (!plan || !week) return <p className="text-sm text-zinc-500">Loading…</p>;
 
   const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(week, i)).filter((d) => d >= range.from && d <= range.to);
-  const tasksOn = (d: string) => plan.tasks.filter((t) => t.date === d).sort((a, b) => a.order - b.order);
+  const tasksOn = (d: string) => plan.tasks.filter((t) => t.date === d).sort(byDisplay);
   const inWeek = (w: string) => plan.tasks.filter((t) => mondayOf(t.date) === w);
   const total = plan.tasks.length;
   const done = plan.tasks.filter((t) => t.done).length;
@@ -87,10 +90,10 @@ export default function Planner() {
     setTasks((ts) => {
       const moving = ts.find((t) => t.id === id);
       if (!moving) return ts;
-      const target = ts.filter((t) => t.date === date && t.id !== id).sort((a, b) => a.order - b.order);
+      const target = ts.filter((t) => t.date === date && t.id !== id).sort(byDisplay);
       target.splice(Math.min(index, target.length), 0, { ...moving, date });
       const order = new Map(target.map((t, i) => [t.id, i]));
-      const source = ts.filter((t) => t.date === moving.date && t.id !== id && moving.date !== date).sort((a, b) => a.order - b.order);
+      const source = ts.filter((t) => t.date === moving.date && t.id !== id && moving.date !== date).sort(byDisplay);
       source.forEach((t, i) => order.set(t.id, i));
       return ts.map((t) => (t.id === id ? { ...t, date, order: order.get(id)! } : order.has(t.id) ? { ...t, order: order.get(t.id)! } : t));
     });

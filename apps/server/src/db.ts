@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { emptyPlanner, starterPlan } from './planner.js';
+import { PLAN_VERSION, emptyPlanner, starterPlan, upgradeAiPlan } from './planner.js';
 import { pgDeleteFile, pgFiles, pgGet, pgInit, pgPutFile, pgSet, usePg } from './pgstore.js';
 import { GLOBAL_AI_SITES, NIGERIAN_AI_SITES, TWITTER_HANDLES, defaultSources, makeSite, seed, uid } from './seed.js';
 import { TRACKS, type Application, type DB, type Site } from './types.js';
@@ -107,6 +107,8 @@ function backfill(d: DB): DB {
   d.planners ??= { ai: emptyPlanner(), frontend: emptyPlanner() };
   // First time only: give each track its starter plan (later edits are never overwritten).
   for (const t of TRACKS) if (!d.planners[t]?.createdAt) d.planners[t] = starterPlan(t, d.sites);
+  // The AI starter plan changed: rebuild it once from today, keeping earlier days as they were.
+  if ((d.planners.ai.version ?? 1) < PLAN_VERSION) d.planners.ai = upgradeAiPlan(d.planners.ai, d.sites);
   return d;
 }
 
@@ -156,7 +158,7 @@ export function save() {
       .catch((e) => console.error('Saving to Postgres failed:', (e as Error).message));
   }, usePg ? 400 : 150);
 }
-if (usePg) save(); // first boot: write the starting data
+save(); // write the loaded data back once (first boot, or anything backfill added)
 
 /** Keep an uploaded file (already in UPLOAD_DIR) in Postgres too, when Postgres is in use. */
 export async function storeFile(name: string) {
