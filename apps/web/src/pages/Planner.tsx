@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowUpRight, CalendarCheck, Check, Flag, GripVertical, Pencil, Plus, RotateCcw, Target, Trash2, X } from 'lucide-react';
 import { api, type Planner as PlannerData, type PlannerTask, type Site, type TaskCategory, type WeekGoal } from '../api';
 import { useAuth } from '../auth';
+import { OwnerTasksPanel } from '../components/OwnerTasks';
 import { PageHeader, SaveBadge, TrackEyebrow, uid, useAutosave, useToast, useTrack } from '../components/ui';
 
 export const CATEGORY_META: Record<TaskCategory, { label: string; cls: string }> = {
@@ -127,6 +128,8 @@ export default function Planner() {
         }
       />
 
+      <OwnerTasksPanel track={track} className="mb-5" />
+
       {/* overall progress */}
       <div className="card mb-5 p-5">
         <div className="mb-2.5 flex items-baseline justify-between">
@@ -168,7 +171,7 @@ export default function Planner() {
         onRemove={(id) => setGoals((gs) => gs.filter((g) => g.id !== id))}
       />
 
-      <DayGrid days={days} tasksOn={tasksOn} sites={sites} onPatch={patchTask} onRemove={removeTask} onAdd={addTask} onMove={moveTask} />
+      <DayGrid days={days} tasksOn={tasksOn} sites={sites} onPatch={patchTask} onRemove={user.role === 'owner' ? removeTask : undefined} onAdd={addTask} onMove={moveTask} />
     </>
   );
 }
@@ -210,7 +213,8 @@ function DayGrid({ days, tasksOn, sites, onPatch, onRemove, onAdd, onMove }: {
   tasksOn: (d: string) => PlannerTask[];
   sites: Site[];
   onPatch: (id: string, p: Partial<PlannerTask>) => void;
-  onRemove: (id: string) => void;
+  /** Only the owner can delete tasks; undefined hides the delete button. */
+  onRemove?: (id: string) => void;
   onAdd: (date: string, title: string) => void;
   onMove: (id: string, date: string, index: number) => void;
 }) {
@@ -265,7 +269,7 @@ function DayGrid({ days, tasksOn, sites, onPatch, onRemove, onAdd, onMove }: {
                     onDrop={(e) => { e.preventDefault(); e.stopPropagation(); finish(); }}
                     onPatch={(p) => onPatch(t.id, p)}
                     onMoveDate={(nd) => onMove(t.id, nd, 999)}
-                    onRemove={() => onRemove(t.id)}
+                    onRemove={onRemove && (() => onRemove(t.id))}
                   />
                 </div>
               ))}
@@ -299,7 +303,7 @@ function CheckBox({ checked, onChange }: { checked: boolean; onChange: (v: boole
 function TaskRow({ task, sites, dragging, onDragStart, onDragEnd, onDragOver, onDrop, onPatch, onMoveDate, onRemove }: {
   task: PlannerTask; sites: Site[]; dragging: boolean;
   onDragStart: () => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void;
-  onPatch: (p: Partial<PlannerTask>) => void; onMoveDate: (d: string) => void; onRemove: () => void;
+  onPatch: (p: Partial<PlannerTask>) => void; onMoveDate: (d: string) => void; onRemove?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task);
@@ -360,7 +364,7 @@ function TaskRow({ task, sites, dragging, onDragStart, onDragEnd, onDragOver, on
       </div>
       <div className="flex shrink-0 gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
         <button className="rounded-md p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200" onClick={() => { setDraft(task); setEditing(true); }} aria-label="Edit task"><Pencil size={12} /></button>
-        <button className="rounded-md p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-rose-300" onClick={onRemove} aria-label="Delete task"><Trash2 size={12} /></button>
+        {onRemove && <button className="rounded-md p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-rose-300" onClick={onRemove} aria-label="Delete task"><Trash2 size={12} /></button>}
       </div>
     </div>
   );

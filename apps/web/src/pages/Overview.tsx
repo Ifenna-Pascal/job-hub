@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bell, CalendarClock, Globe, KanbanSquare, Sparkles } from 'lucide-react';
+import { ArrowRight, Bell, CalendarClock, Globe, KanbanSquare, Sparkles, UserCheck } from 'lucide-react';
 import { api, TRACKS, type Overview as OverviewData, type Track } from '../api';
 import { useAuth } from '../auth';
+import { KIND_META, dueInfo, useOwnerTasks } from '../components/OwnerTasks';
 import { PageHeader, STAGE_META, TRACK_META, fmtDate, timeAgo } from '../components/ui';
 
 function greeting() {
@@ -14,6 +15,9 @@ export default function Overview() {
   const { user } = useAuth();
   const [data, setData] = useState<OverviewData | null>(null);
   useEffect(() => { api.overview().then(setData); }, []);
+  const { tasks } = useOwnerTasks();
+  const waiting = (tasks ?? []).filter((t) => t.status === 'open');
+  const overdue = waiting.filter((t) => dueInfo(t.dueAt).text.startsWith('Overdue')).length;
 
   return (
     <>
@@ -21,6 +25,30 @@ export default function Overview() {
         title={`${greeting()}, ${user.name.split(' ')[0]}`}
         subtitle={data?.lastScrape ? `Jobs last pulled ${timeAgo(data.lastScrape.at)}.` : 'Your job search at a glance.'}
       />
+
+      {waiting.length > 0 && (
+        <div className={`card mb-6 p-5 ${overdue ? 'border-rose-400/25 bg-rose-500/[0.04]' : 'border-amber-400/20 bg-amber-500/[0.05]'}`}>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold text-white">
+              <UserCheck size={16} className="text-amber-300" />
+              {user.role === 'owner' ? `${waiting.length} task${waiting.length > 1 ? 's' : ''} only you can do` : `${waiting.length} task${waiting.length > 1 ? 's' : ''} waiting on the owner`}
+              {overdue > 0 && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300">{overdue} overdue</span>}
+            </h2>
+            <Link to={`/${waiting[0].track}/planner`} className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white">Open <ArrowRight size={14} /></Link>
+          </div>
+          <div className="divide-y divide-white/[0.05]">
+            {waiting.slice(0, 6).map((t) => {
+              const due = dueInfo(t.dueAt);
+              return (
+                <Link key={t.id} to={`/${t.track}/planner`} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <span className="flex min-w-0 items-center gap-2"><span className={`chip shrink-0 ${KIND_META[t.kind].cls}`}>{KIND_META[t.kind].label}</span><span className="truncate text-zinc-200">{t.title}</span></span>
+                  <span className={`chip shrink-0 ${due.cls}`}>{due.text}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {data && data.followUps.length > 0 && (
         <div className="card mb-6 border-amber-400/20 bg-amber-500/[0.05] p-5">

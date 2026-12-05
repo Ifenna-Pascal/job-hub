@@ -15,6 +15,7 @@ import { cvText, draft, type DraftKind } from './ai.js';
 import { makeSite, uid } from './seed.js';
 import { cleanHandle, latestTweets } from './x.js';
 import { starterPlan } from './planner.js';
+import { ownerTaskRoutes, startOwnerReminders } from './ownerTasks.js';
 import { STAGES, TRACKS, type Application, type Draft, type Job, type JobStatus, type PlannerTask, type WeekGoal, type Site, type Stage, type Track } from './types.js';
 
 const app = express();
@@ -295,6 +296,7 @@ app.delete('/api/applications/:id', (req, res) => {
   const appl = db.applications.find((a) => a.id === req.params.id);
   if (!appl) return res.status(404).end();
   db.applications = db.applications.filter((a) => a.id !== appl.id);
+  for (const t of db.ownerTasks) if (t.applicationId === appl.id) t.applicationId = null;
   if (appl.jobId && db.jobState[appl.jobId]?.status === 'applied') delete db.jobState[appl.jobId];
   save();
   log(req, 'Deleted application', appl.title, appl.track);
@@ -361,6 +363,10 @@ app.put('/api/:track/planner', (req, res) => {
   const { tasks, goals } = req.body ?? {};
   const p = db.planners[t];
   const doneBefore = new Set(p.tasks.filter((x) => x.done).map((x) => x.id));
+  if (Array.isArray(tasks) && req.user!.role !== 'owner') {
+    const kept = new Set(tasks.map((x: Partial<PlannerTask>) => String(x.id)));
+    if (p.tasks.some((x) => !kept.has(x.id))) return res.status(403).json({ error: 'Only the owner can delete tasks' });
+  }
   if (Array.isArray(tasks)) {
     p.tasks = tasks.map((x: Partial<PlannerTask>, i: number) => ({
       id: String(x.id || uid()), date: String(x.date ?? '').slice(0, 10), title: String(x.title ?? '').slice(0, 500),
@@ -384,6 +390,8 @@ app.post('/api/:track/planner/reset', requireOwner, (req, res) => {
   log(req, 'Reset task plan', '', t);
   res.json(db.planners[t]);
 });
+
+ownerTaskRoutes(app);
 
 /* ---------------- Overview / activity ---------------- */
 
@@ -533,4 +541,5 @@ app.listen(PORT, () => {
   const stale = !db.lastScrape || Date.now() - new Date(db.lastScrape.at).getTime() > 30 * 60e3;
   if (stale) scrape().catch((e) => console.error('scrape failed', e));
   setInterval(() => scrape().catch((e) => console.error('scrape failed', e)), 2 * 60 * 60e3);
+  startOwnerReminders();
 });

@@ -105,6 +105,8 @@ function backfill(d: DB): DB {
   }
   for (const t of TRACKS) d.banks[t].drafts ??= [];
   d.planners ??= { ai: emptyPlanner(), frontend: emptyPlanner() };
+  d.ownerTasks ??= [];
+  d.ownerReminderDay ??= '';
   // First time only: give each track its starter plan (later edits are never overwritten).
   for (const t of TRACKS) if (!d.planners[t]?.createdAt) d.planners[t] = starterPlan(t, d.sites);
   // The AI starter plan changed: rebuild it once from today, keeping earlier days as they were.

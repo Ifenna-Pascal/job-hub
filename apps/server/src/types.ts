@@ -192,6 +192,27 @@ export interface PlannerTask {
 export interface WeekGoal { id: string; week: string; text: string; done: boolean } // week = Monday YYYY-MM-DD
 export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: string; version?: number }
 
+/** Something only the owner can do (AI interview, assessment…), usually logged by an assistant while applying. */
+export type OwnerTaskKind = 'ai_interview' | 'assessment' | 'interview' | 'verification' | 'other';
+export interface OwnerTaskFollowUp { at: string; by: string; note: string }
+export interface OwnerTask {
+  id: string;
+  track: Track;
+  applicationId: string | null;
+  siteId: string | null;
+  kind: OwnerTaskKind;
+  title: string;
+  link: string;
+  notes: string;
+  dueAt: string;          // YYYY-MM-DD
+  status: 'open' | 'done';
+  outcome: string;        // what happened, written when it's done
+  createdBy: string;
+  createdAt: string;
+  doneAt: string | null;
+  followUps: OwnerTaskFollowUp[];
+}
+
 export interface DB {
   version: 2;
   users: User[];
@@ -204,6 +225,9 @@ export interface DB {
   jobState: Record<string, { status: JobStatus; at: string }>;
   applications: Application[];
   planners: Record<Track, Planner>;
+  ownerTasks: OwnerTask[];
+  /** Lagos date the last daily "tasks waiting for you" reminder went out. */
+  ownerReminderDay: string;
   filters: Record<Track, FilterSettings>;
   sources: Sources;
   notify: NotifySettings;

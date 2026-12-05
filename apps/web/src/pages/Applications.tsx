@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, CalendarClock, ExternalLink, FileText, KanbanSquare, List, PenLine, Plus, Search, Trash2 } from 'lucide-react';
+import { Bell, CalendarClock, ExternalLink, FileText, KanbanSquare, List, PenLine, Plus, Search, Trash2, UserCheck } from 'lucide-react';
 import { api, STAGES, type Application, type CvFile, type Site, type Stage } from '../api';
 import { Empty, Field, Modal, PageHeader, STAGE_META, Tabs, TrackEyebrow, fmtDate, timeAgo, today, useToast, useTrack } from '../components/ui';
 import { DraftModal, LogApplicationModal } from '../components/dialogs';
+import { OwnerTasksPanel, useOwnerTasks } from '../components/OwnerTasks';
 
 const BOARD: Stage[] = ['applied', 'assessment', 'interview', 'offer'];
 const isDue = (a: Application) => !!a.followUpAt && a.followUpAt <= today() && BOARD.slice(0, 3).includes(a.stage);
@@ -19,6 +20,9 @@ export default function Applications() {
   const [drafting, setDrafting] = useState(false);
   const [open, setOpen] = useState<Application | null>(null);
   const [dragOver, setDragOver] = useState<Stage | null>(null);
+  const ownerTasks = useOwnerTasks();
+  /** Open "only the owner can do this" tasks per application. */
+  const needs = (id: string) => (ownerTasks.tasks ?? []).filter((t) => t.applicationId === id && t.status === 'open').length;
 
   useEffect(() => {
     setApps(null);
@@ -102,7 +106,7 @@ export default function Applications() {
                     <span className="font-mono text-xs text-zinc-500">{items.length}</span>
                   </div>
                   <div className="flex flex-1 flex-col gap-2">
-                    {items.map((a) => <AppCard key={a.id} a={a} onOpen={() => setOpen(a)} />)}
+                    {items.map((a) => <AppCard key={a.id} a={a} needs={needs(a.id)} onOpen={() => setOpen(a)} />)}
                   </div>
                 </div>
               );
@@ -111,7 +115,7 @@ export default function Applications() {
           {closed.length > 0 && (
             <div className="mt-6">
               <p className="label mb-2">Closed</p>
-              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{closed.map((a) => <AppCard key={a.id} a={a} onOpen={() => setOpen(a)} />)}</div>
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{closed.map((a) => <AppCard key={a.id} a={a} needs={needs(a.id)} onOpen={() => setOpen(a)} />)}</div>
             </div>
           )}
         </>
@@ -143,12 +147,12 @@ export default function Applications() {
 
       {adding && <LogApplicationModal track={track} onClose={() => setAdding(false)} onSaved={(a) => setApps((l) => [...(l ?? []), a])} />}
       {drafting && <DraftModal track={track} onClose={() => setDrafting(false)} />}
-      {open && <AppDetail a={open} cvs={cvs} sites={sites} onClose={() => setOpen(null)} onUpdate={(p) => update(open, p)} onDelete={() => remove(open)} />}
+      {open && <AppDetail a={open} cvs={cvs} sites={sites} onClose={() => { setOpen(null); ownerTasks.reload(); }} onUpdate={(p) => update(open, p)} onDelete={() => remove(open)} />}
     </>
   );
 }
 
-function AppCard({ a, onOpen }: { a: Application; onOpen: () => void }) {
+function AppCard({ a, needs, onOpen }: { a: Application; needs: number; onOpen: () => void }) {
   return (
     <div
       draggable
@@ -158,6 +162,7 @@ function AppCard({ a, onOpen }: { a: Application; onOpen: () => void }) {
     >
       <p className="text-sm leading-snug font-medium text-zinc-100">{a.title}</p>
       <p className="mt-0.5 truncate text-xs text-zinc-500">{a.company || '—'}{a.pay ? ` · ${a.pay}` : ''}</p>
+      {needs > 0 && <span className="mt-2 inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-300 ring-1 ring-amber-400/20"><UserCheck size={11} /> {needs} for owner</span>}
       <div className="mt-2.5 flex items-center justify-between text-[11px] text-zinc-500">
         <span>{timeAgo(a.appliedAt)}</span>
         {a.followUpAt && BOARD.slice(0, 3).includes(a.stage) && (
@@ -202,6 +207,10 @@ function AppDetail({ a, cvs, sites, onClose, onUpdate, onDelete }: { a: Applicat
             <option value="">—</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </Field>
+      </div>
+
+      <div className="mb-5 rounded-2xl border border-amber-400/15 bg-amber-500/[0.03] p-4">
+        <OwnerTasksPanel track={a.track} applicationId={a.id} application={a} />
       </div>
 
       <Field label="Notes" className="mb-5"><textarea className="input min-h-24" value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== a.notes && onUpdate({ notes })} /></Field>

@@ -60,6 +60,13 @@ export interface Application {
   notes: string; history: { stage: Stage; at: string; by: string }[]; createdBy: string; updatedAt: string;
 }
 
+export type OwnerTaskKind = 'ai_interview' | 'assessment' | 'interview' | 'verification' | 'other';
+export interface OwnerTask {
+  id: string; track: Track; applicationId: string | null; siteId: string | null; kind: OwnerTaskKind;
+  title: string; link: string; notes: string; dueAt: string; status: 'open' | 'done'; outcome: string;
+  createdBy: string; createdAt: string; doneAt: string | null; followUps: { at: string; by: string; note: string }[];
+}
+
 export interface User { id: string; name: string; username: string; role: 'owner' | 'assistant'; createdAt: string }
 export interface Activity { id: string; at: string; userName: string; action: string; detail: string; track?: Track }
 export interface TelegramChannel { id: string; name: string; track: Track; enabled: boolean }
@@ -153,6 +160,12 @@ export const api = {
   resetPlanner: (t: Track) => send<Planner>('POST', `/api/${t}/planner/reset`),
   saveXToken: (bearerToken: string) => send('PUT', '/api/settings/x', { bearerToken }),
   updateMe: (b: { name?: string; username?: string }) => send<{ user: User }>('PUT', '/api/auth/me', b),
+
+  ownerTasks: () => req<OwnerTask[]>('/api/owner-tasks'),
+  addOwnerTask: (t: Track, b: Partial<OwnerTask>) => send<OwnerTask>('POST', `/api/${t}/owner-tasks`, b),
+  updateOwnerTask: (id: string, b: Partial<OwnerTask>) => send<OwnerTask>('PUT', `/api/owner-tasks/${id}`, b),
+  followUpOwnerTask: (id: string, note: string) => send<{ task: OwnerTask; telegram: boolean }>('POST', `/api/owner-tasks/${id}/follow-up`, { note }),
+  deleteOwnerTask: (id: string) => send('DELETE', `/api/owner-tasks/${id}`),
 
   overview: () => req<Overview>('/api/overview'),
   activity: () => req<Activity[]>('/api/activity'),
