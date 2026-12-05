@@ -76,11 +76,18 @@ export interface Tweet { id: string; text: string; createdAt: string; url: strin
 
 export type JobSource = 'telegram' | 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'company' | 'remotive' | 'jobicy' | 'himalayas';
 
+/** A link found in a Telegram post: what it's called, what it's for, and the address. */
+export interface TelegramLink { label: string; about: string; url: string }
+/** One channel's post about a job. A job posted in several channels keeps one of these per channel, best first. */
+export interface TelegramPost { channel: string; postUrl: string; postedAt: string; text: string; links: TelegramLink[]; notes: string[] }
+
 export interface Job {
   id: string;
   source: JobSource;
   sources: JobSource[];
   channel?: string;
+  /** Every Telegram channel that posted this job, the most informative post first. */
+  telegram?: TelegramPost[];
   /** The AI platform / company that is hiring (company boards set it; otherwise derived from company). */
   platform?: string;
   tracks: Track[];
@@ -161,6 +168,8 @@ export interface CompanyBoard { id: string; name: string; ats: Ats; slug: string
 
 export interface Sources {
   telegramChannels: TelegramChannel[];
+  /** Built-in channels already offered once (so one you remove isn't added back). */
+  seededChannels?: string[];
   companyBoards: CompanyBoard[];
   myremotejobs: boolean;
   remoteok: boolean;

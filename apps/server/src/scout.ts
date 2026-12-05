@@ -4,12 +4,39 @@ import { notifyNewMatches } from './notify.js';
 import { scrapeRemoteOk, scrapeWeWorkRemotely, type ScrapedJob } from './scrapers/boards.js';
 import { scrapeCompanyBoard, scrapeHimalayas, scrapeJobicy, scrapeRemotive } from './scrapers/ats.js';
 import { scrapeMyRemoteJobs } from './scrapers/myremotejobs.js';
-import { scrapeTelegram } from './scrapers/telegram.js';
-import { TRACKS, type Job, type Track } from './types.js';
+import { isAggregator, scrapeTelegram } from './scrapers/telegram.js';
+import { TRACKS, type Job, type TelegramPost, type Track } from './types.js';
 
 export const DETAILS_VERSION = 2;
 
-const dedupeKey = (j: Job) => `${j.title}|${j.company}`.toLowerCase().replace(/[^a-z0-9|]/g, '');
+/** Same platform under another name. */
+const ALIASES: Record<string, string> = { begun: 'ethos', askethos: 'ethos' };
+const companyKey = (c: string) => {
+  const k = c.toLowerCase().replace(/\b(inc|llc|ltd|technologies|labs)\b|\.ai\b|\.com\b|\bai$|[^a-z0-9]/g, '');
+  return ALIASES[k] ?? k;
+};
+/**
+ * One key per real job, however a channel words it: "Military Operations Expert – Spanish Speaking – Micro1"
+ * (Micro1) and "Military Operations Expert - Spanish Speaking" (micro1) are the same job.
+ */
+const dedupeKey = (j: Job) => {
+  const ck = companyKey(j.company || j.platform || '');
+  let tk = j.title.toLowerCase().replace(/\([^)]*[$€£][^)]*\)/g, '').replace(/[^a-z0-9]/g, '');
+  if (ck && tk.endsWith(ck)) tk = tk.slice(0, -ck.length);
+  if (ck && tk.startsWith(ck)) tk = tk.slice(ck.length);
+  return `${tk}|${ck}`;
+};
+
+/** How much a channel's post tells you: links and notes count most. */
+const richness = (p: TelegramPost) => p.links.length * 3 + p.notes.length * 2 + p.text.length / 100;
+/** Every channel's post about a job (one per channel, newest wins), most informative first. */
+function mergeTelegram(a: TelegramPost[] = [], b: TelegramPost[] = []) {
+  const byChannel = new Map(a.map((p) => [p.channel.toLowerCase(), p]));
+  for (const p of b) byChannel.set(p.channel.toLowerCase(), p);
+  return [...byChannel.values()].sort((x, y) => richness(y) - richness(x));
+}
+/** Prefer a direct link to the hiring platform over a job board's re-post. */
+const betterApply = (a: string, b: string) => (isAggregator(a) && b && !isAggregator(b) ? b : a);
 
 export const isMatch = (job: Job, track: Track) =>
   job.tracks.includes(track) && scoreJob(job, db.filters[track]).score >= db.filters[track].minScore;
@@ -69,8 +96,20 @@ async function runScrape() {
     }
     const sourcesSet = [...new Set([...existing.sources, job.source])];
     const tracks = [...new Set([...(existing.tracks ?? []), ...job.tracks])];
-    if (existing.source === job.source) {
-      Object.assign(existing, { ...job, id: existing.id, firstSeenAt: existing.firstSeenAt, sources: sourcesSet, tracks });
+    const telegram = mergeTelegram(existing.telegram, job.telegram);
+    const fillBlanks = () => {
+      existing.company ||= job.company;
+      if (!existing.pay && job.pay) Object.assign(existing, { pay: job.pay, payMin: job.payMin, payMax: job.payMax });
+      existing.location ??= job.location;
+      existing.type ??= job.type;
+      existing.overview ||= job.overview;
+    };
+    if (job.source === 'telegram' && existing.source === 'telegram' && existing.channel?.toLowerCase() !== job.channel?.toLowerCase()) {
+      // Same job from another Telegram channel: keep one job, remember both posts.
+      fillBlanks();
+      Object.assign(existing, { tracks, applyUrl: betterApply(existing.applyUrl, job.applyUrl) });
+    } else if (existing.source === job.source) {
+      Object.assign(existing, { ...job, id: existing.id, firstSeenAt: existing.firstSeenAt, sources: sourcesSet, tracks, applyUrl: betterApply(job.applyUrl, existing.applyUrl) });
     } else {
       // Same job from two sources: keep Telegram's direct apply link, the richer listing's description.
       const tg = job.source === 'telegram' ? job : existing;
@@ -78,7 +117,7 @@ async function runScrape() {
       Object.assign(existing, {
         sources: sourcesSet,
         tracks,
-        applyUrl: tg.applyUrl,
+        applyUrl: betterApply(tg.applyUrl, rich.applyUrl),
         detailUrl: rich.detailUrl ?? existing.detailUrl,
         overview: rich.overview || tg.overview,
         tags: rich.tags.length ? rich.tags : tg.tags,
@@ -89,6 +128,7 @@ async function runScrape() {
         payMax: existing.payMax ?? job.payMax,
       });
     }
+    if (telegram.length) Object.assign(existing, { telegram, channel: telegram[0].channel, sourceUrl: existing.source === 'telegram' ? telegram[0].postUrl : existing.sourceUrl });
   }
 
   // Drop jobs older than 21 days unless saved/applied.

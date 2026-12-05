@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Bookmark, BookmarkCheck, CheckCircle2, DollarSign, EyeOff, Loader2, MapPin, PenLine, Radar, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, X,
+  Bookmark, BookmarkCheck, CheckCircle2, DollarSign, EyeOff, Loader2, MapPin, PenLine, Radar, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, X, ExternalLink,
 } from 'lucide-react';
 import { api, type FilterSettings, type Job, type JobDetails, type JobStatus, type JobsResponse, type Region, type Track } from '../api';
 import { CopyButton, Empty, Field, Modal, Overlay, PageHeader, Tabs, TrackEyebrow, timeAgo, useToast, useTrack } from '../components/ui';
@@ -11,9 +11,9 @@ type Tab = 'matches' | 'saved' | 'applied' | 'all' | 'hidden';
 type Sort = 'newest' | 'match' | 'pay';
 
 const SOURCE_LABEL: Record<string, string> = { telegram: 'Telegram', myremotejobs: 'MyRemoteJobs', remoteok: 'Remote OK', weworkremotely: 'We Work Remotely', company: 'Careers page', remotive: 'Remotive', jobicy: 'Jobicy', himalayas: 'Himalayas' };
-const sourceLabel = (j: Job, s: string) => (s === 'telegram' && j.channel ? `@${j.channel}` : SOURCE_LABEL[s] ?? s);
 /** Where a job came from, with each Telegram channel as its own source ("telegram:GigFinderNG"). */
-const sourceKeys = (j: Job) => j.sources.map((s) => (s === 'telegram' && j.channel ? `telegram:${j.channel}` : s));
+const sourceKeys = (j: Job) => j.sources.flatMap((s) =>
+  s !== 'telegram' ? [s] : j.telegram?.length ? j.telegram.map((p) => `telegram:${p.channel}`) : j.channel ? [`telegram:${j.channel}`] : [s]);
 const sourceKeyLabel = (k: string) => (k.startsWith('telegram:') ? `${k.slice(9)} · Telegram` : SOURCE_LABEL[k] ?? k);
 
 export default function Scout() {
@@ -299,7 +299,7 @@ function JobCard({ job, index, match, onOpen, onStatus, onApplied }: { job: Job;
             <span className="text-zinc-700">•</span>
             <span>{timeAgo(job.postedAt)}</span>
             {job.location && <><span className="text-zinc-700">•</span><span className="inline-flex items-center gap-1"><MapPin size={11} />{job.location}</span></>}
-            {job.sources.map((s) => <span key={s} className="rounded-md bg-white/[0.04] px-1.5 py-0.5 text-[11px] text-zinc-500 ring-1 ring-white/[0.05]">{sourceLabel(job, s)}</span>)}
+            {sourceKeys(job).map((k) => <span key={k} className="rounded-md bg-white/[0.04] px-1.5 py-0.5 text-[11px] text-zinc-500 ring-1 ring-white/[0.05]">{k.startsWith('telegram:') ? `@${k.slice(9)}` : SOURCE_LABEL[k] ?? k}</span>)}
           </div>
           <h3 className="text-[15px] font-semibold text-zinc-100 transition group-hover:text-white">{job.title}</h3>
           {job.overview && <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-zinc-500">{job.overview}</p>}
@@ -387,6 +387,8 @@ function JobDrawer({ job, onClose, onStatus, onApplied, onDraft }: { job: Job; o
             </div>
           )}
 
+          {job.telegram?.length ? <TelegramSection posts={job.telegram} /> : null}
+
           <p className="label">Job description</p>
           {!details && <p className="flex items-center gap-2 py-2 text-sm text-zinc-500"><Loader2 size={14} className="animate-spin" /> Fetching full description…</p>}
           <div className="space-y-6">
@@ -462,5 +464,75 @@ function FilterModal({ track, onClose, onSaved }: { track: Track; onClose: () =>
         </div>
       </Field>
     </Modal>
+  );
+}
+
+const ABOUT_CLS: Record<string, string> = {
+  'Job page / where to apply': 'bg-violet-500/10 text-violet-300 ring-violet-400/20',
+  'CV / résumé help': 'bg-emerald-500/10 text-emerald-300 ring-emerald-400/20',
+  'Referral link': 'bg-amber-500/10 text-amber-300 ring-amber-400/20',
+  'Assessment / interview prep': 'bg-sky-500/10 text-sky-300 ring-sky-400/20',
+  'Pay / program update': 'bg-pink-500/10 text-pink-300 ring-pink-400/20',
+};
+
+/** What the Telegram channel(s) said about this job: the best post's links and notes, then every other channel that posted it. */
+function TelegramSection({ posts }: { posts: NonNullable<Job['telegram']> }) {
+  const [best, ...others] = posts;
+  return (
+    <div className="mb-6 rounded-2xl border border-sky-400/15 bg-sky-500/[0.03] p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="label mb-0 flex items-center gap-1.5"><Send size={12} className="text-sky-300" /> From Telegram · @{best.channel}</p>
+        <a href={best.postUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white"><ExternalLink size={12} /> Open the post · {timeAgo(best.postedAt)}</a>
+      </div>
+
+      {best.links.length > 0 && (
+        <div className="mb-3">
+          <p className="mb-1.5 text-[11px] font-medium tracking-wide text-zinc-500 uppercase">Important links</p>
+          <div className="space-y-1.5">
+            {best.links.map((l) => (
+              <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="group flex items-start gap-3 rounded-xl border border-white/[0.06] bg-black/20 px-3 py-2 transition hover:border-white/[0.14]">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-medium text-zinc-100 group-hover:text-white">{l.label}</span>
+                    <span className={`chip ${ABOUT_CLS[l.about] ?? 'bg-white/[0.04] text-zinc-400 ring-white/10'}`}>{l.about}</span>
+                  </div>
+                  <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">{l.url}</p>
+                </div>
+                <ExternalLink size={13} className="mt-1 shrink-0 text-zinc-500 group-hover:text-zinc-200" />
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {best.notes.length > 0 && (
+        <div className="mb-3">
+          <p className="mb-1.5 text-[11px] font-medium tracking-wide text-zinc-500 uppercase">Good to know</p>
+          <ul className="space-y-1 text-sm text-zinc-300">
+            {best.notes.map((n, i) => <li key={i} className="flex gap-2"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-sky-400/70" />{n}</li>)}
+          </ul>
+        </div>
+      )}
+
+      {others.length > 0 && (
+        <div>
+          <p className="mb-1.5 text-[11px] font-medium tracking-wide text-zinc-500 uppercase">Also posted by</p>
+          <div className="space-y-1.5">
+            {others.map((p) => (
+              <div key={p.channel} className="rounded-xl border border-white/[0.05] bg-black/10 px-3 py-2 text-sm">
+                <a href={p.postUrl} target="_blank" rel="noreferrer" className="font-medium text-zinc-200 hover:text-white">@{p.channel}</a>
+                <span className="text-xs text-zinc-500"> · {timeAgo(p.postedAt)}</span>
+                {p.links.filter((l) => !best.links.some((b) => b.url === l.url)).map((l) => (
+                  <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="mt-1 flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white">
+                    <ExternalLink size={11} /> {l.label} <span className="text-zinc-600">· {l.about}</span>
+                  </a>
+                ))}
+                {p.notes.filter((n) => !best.notes.includes(n)).map((n, i) => <p key={i} className="mt-1 text-xs text-zinc-400">{n}</p>)}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

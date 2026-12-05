@@ -38,7 +38,7 @@ export interface TweetsResponse { tweets: Tweet[]; at: string; error?: string; n
 
 export type JobStatus = 'saved' | 'applied' | 'hidden';
 export interface Job {
-  id: string; source: string; sources: string[]; channel?: string; platform: string; region: Region; title: string; company: string;
+  id: string; source: string; sources: string[]; channel?: string; telegram?: TelegramPost[]; platform: string; region: Region; title: string; company: string;
   pay: string; payMin: number | null; payMax: number | null; applyUrl: string; sourceUrl: string;
   detailUrl?: string; location?: string; category?: string; type?: string; tags: string[];
   overview: string; postedAt: string; firstSeenAt: string;
@@ -66,6 +66,10 @@ export interface OwnerTask {
   title: string; link: string; notes: string; dueAt: string; status: 'open' | 'done'; outcome: string;
   createdBy: string; createdAt: string; doneAt: string | null; followUps: { at: string; by: string; note: string }[];
 }
+
+export interface TelegramLink { label: string; about: string; url: string }
+/** One Telegram channel's post about a job; jobs posted in several channels list each one, best first. */
+export interface TelegramPost { channel: string; postUrl: string; postedAt: string; text: string; links: TelegramLink[]; notes: string[] }
 
 export interface User { id: string; name: string; username: string; role: 'owner' | 'assistant'; createdAt: string }
 export interface Activity { id: string; at: string; userName: string; action: string; detail: string; track?: Track }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLAN_VERSION, emptyPlanner, starterPlan, upgradeAiPlan } from './planner.js';
 import { pgDeleteFile, pgFiles, pgGet, pgInit, pgPutFile, pgSet, usePg } from './pgstore.js';
-import { GLOBAL_AI_SITES, NIGERIAN_AI_SITES, TWITTER_HANDLES, defaultSources, makeSite, seed, uid } from './seed.js';
+import { GLOBAL_AI_SITES, NIGERIAN_AI_SITES, TELEGRAM_CHANNELS, TWITTER_HANDLES, defaultSources, makeSite, seed, uid } from './seed.js';
 import { TRACKS, type Application, type DB, type Site } from './types.js';
 
 /**
@@ -98,7 +98,16 @@ function loadFile(): DB {
 /** Fill fields added after the store was created, without touching user data. */
 function backfill(d: DB): DB {
   const def = defaultSources();
+  const seededBefore = d.sources?.seededChannels;
   d.sources = { ...def, ...d.sources, companyBoards: d.sources.companyBoards ?? def.companyBoards };
+  // New built-in Telegram channels: add each one once.
+  const offered = new Set((seededBefore ?? ['GigFinderNG']).map((c) => c.toLowerCase()));
+  for (const name of TELEGRAM_CHANNELS) {
+    if (offered.has(name.toLowerCase())) continue;
+    if (!d.sources.telegramChannels.some((c) => c.name.toLowerCase() === name.toLowerCase())) d.sources.telegramChannels.push({ id: uid(), name, track: 'ai', enabled: true });
+    offered.add(name.toLowerCase());
+  }
+  d.sources.seededChannels = [...offered];
   for (const s of d.sites) {
     s.twitter ??= TWITTER_HANDLES[s.name.toLowerCase()] ?? '';
     s.updates ??= [];

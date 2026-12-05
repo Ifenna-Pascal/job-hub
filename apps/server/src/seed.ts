@@ -50,8 +50,12 @@ export const AI_COMPANY_BOARDS: [string, Ats, string][] = [
   ['Turing', 'greenhouse', 'turing'],
 ];
 
+/** Telegram channels that post AI-training jobs (checked Dec 2026: active, one or more jobs per post with title, company and pay). */
+export const TELEGRAM_CHANNELS = ['GigFinderNG', 'AITraining_Jobs', 'aitrainerjobs', 'aitrainerwork', 'aitrainingjobsdaily'];
+
 export const defaultSources = (): Sources => ({
-  telegramChannels: [{ id: uid(), name: 'GigFinderNG', track: 'ai', enabled: true }],
+  telegramChannels: TELEGRAM_CHANNELS.map((name) => ({ id: uid(), name, track: 'ai' as const, enabled: true })),
+  seededChannels: [...TELEGRAM_CHANNELS],
   companyBoards: AI_COMPANY_BOARDS.map(([name, ats, slug]) => ({ id: uid(), name, ats, slug, track: 'ai', enabled: true })),
   myremotejobs: true,
   remoteok: true,
