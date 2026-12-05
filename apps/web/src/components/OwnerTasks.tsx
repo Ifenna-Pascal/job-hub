@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellRing, Check, ChevronDown, ExternalLink, Plus, RotateCcw, Trash2, UserCheck } from 'lucide-react';
-import { api, type Application, type OwnerTask, type OwnerTaskKind, type Track } from '../api';
+import { BellRing, Check, ChevronDown, ExternalLink, Plus, RotateCcw, Search, Trash2, UserCheck } from 'lucide-react';
+import { api, type Application, type OwnerTask, type OwnerTaskKind, type Site, type Track } from '../api';
 import { useAuth } from '../auth';
-import { Field, Modal, timeAgo, useToast } from './ui';
+import { Field, SidePanel, timeAgo, useToast } from './ui';
 
 /**
  * Tasks only the owner can do — AI interviews, assessments, interviews, ID checks.
@@ -42,23 +42,84 @@ export function useOwnerTasks() {
   return { tasks, reload, setTasks };
 }
 
-/** Log (or edit) a task for the owner. */
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Search-as-you-type picker for the platform a task comes from (Nigerian platforms listed first). */
+function PlatformPicker({ sites, value, onChange }: { sites: Site[]; value: string | null; onChange: (id: string | null) => void }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const selected = sites.find((s) => s.id === value);
+  const matches = sites
+    .filter((s) => !q || norm(s.name).includes(norm(q)) || norm(s.url).includes(norm(q)))
+    .sort((a, b) => Number(b.region === 'nigerian') - Number(a.region === 'nigerian') || a.name.localeCompare(b.name));
+  const pickSite = (id: string | null) => { onChange(id); setQ(''); setOpen(false); };
+
+  return (
+    <div className="relative">
+      <div className="relative">
+        <Search size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-500" />
+        <input
+          className="input pl-8"
+          value={open ? q : selected?.name ?? ''}
+          placeholder={selected ? selected.name : 'Search platforms — e.g. Mercor'}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && matches[0]) { e.preventDefault(); pickSite(matches[0].id); } }}
+        />
+        {selected && !open && <span className={`chip absolute top-1/2 right-2 -translate-y-1/2 ${selected.region === 'nigerian' ? 'bg-emerald-500/10 text-emerald-300 ring-emerald-400/20' : 'bg-white/[0.04] text-zinc-400 ring-white/10'}`}>{selected.region === 'nigerian' ? '🇳🇬 Nigerian' : '🌍 Non-Nigerian'}</span>}
+      </div>
+      {open && (
+        <div className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-white/10 bg-panel p-1 shadow-2xl">
+          {value && <button type="button" onMouseDown={() => pickSite(null)} className="w-full rounded-lg px-3 py-2 text-left text-sm text-zinc-500 hover:bg-white/[0.05]">No platform</button>}
+          {matches.map((s) => (
+            <button key={s.id} type="button" onMouseDown={() => pickSite(s.id)}
+              className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/[0.05] ${s.id === value ? 'bg-white/[0.06] text-white' : 'text-zinc-200'}`}>
+              <span className="truncate">{s.name}</span>
+              <span className="shrink-0 text-[11px] text-zinc-500">{s.region === 'nigerian' ? '🇳🇬 Nigerian' : '🌍 Non-Nigerian'}</span>
+            </button>
+          ))}
+          {!matches.length && <p className="px-3 py-2 text-sm text-zinc-500">No platform called “{q}”. Add it in Job Sites first.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Log (or edit) a task for the owner — opens as a side panel. */
 export function OwnerTaskModal({ track, application, task, onClose, onSaved }: {
   track: Track; application?: Application; task?: OwnerTask; onClose: () => void; onSaved: (t: OwnerTask) => void;
 }) {
   const toast = useToast();
+  const [sites, setSites] = useState<Site[]>([]);
   const [kind, setKind] = useState<OwnerTaskKind>(task?.kind ?? 'ai_interview');
+  const [siteId, setSiteId] = useState<string | null>(task?.siteId ?? application?.siteId ?? null);
   const [title, setTitle] = useState(task?.title ?? '');
   const [link, setLink] = useState(task?.link ?? application?.url ?? '');
   const [dueAt, setDueAt] = useState(task?.dueAt ?? plusDays(1));
   const [notes, setNotes] = useState(task?.notes ?? '');
   const [busy, setBusy] = useState(false);
-  const placeholder = `${KIND_META[kind].label}${application ? ` for ${application.title}${application.company ? ` — ${application.company}` : ''}` : ''}`;
+
+  useEffect(() => {
+    api.sites(track).then((list) => {
+      setSites(list);
+      // Guess the platform from the application (company name or job link) when none is set.
+      if (!siteId && application) {
+        const host = (() => { try { return new URL(application.url).hostname.split('.').slice(-2, -1)[0] ?? ''; } catch { return ''; } })();
+        const guess = list.find((s) => (application.company && norm(s.name) === norm(application.company)) || (host && norm(s.url).includes(norm(host))));
+        if (guess) setSiteId(guess.id);
+      }
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [track]);
+
+  const site = sites.find((s) => s.id === siteId);
+  const placeholder = `${KIND_META[kind].label}${site ? ` — ${site.name}` : ''}${application ? ` for ${application.title}` : ''}`;
 
   const submit = async () => {
     setBusy(true);
     try {
-      const body = { kind, title: title.trim() || placeholder, link, dueAt, notes, applicationId: application?.id ?? task?.applicationId ?? null };
+      const body = { kind, siteId, title: title.trim() || placeholder, link: link || site?.url || '', dueAt, notes, applicationId: application?.id ?? task?.applicationId ?? null };
       const saved = task ? await api.updateOwnerTask(task.id, body) : await api.addOwnerTask(track, body);
       toast(task ? 'Task updated' : 'Logged for the owner');
       onSaved(saved);
@@ -67,17 +128,16 @@ export function OwnerTaskModal({ track, application, task, onClose, onSaved }: {
   };
 
   return (
-    <Modal
+    <SidePanel
       title={task ? 'Edit owner task' : 'Log a task for the owner'}
+      subtitle={application ? <>For <span className="text-zinc-300">{application.title}</span>{application.company && <> — {application.company}</>}</> : 'Something only the owner can do'}
       onClose={onClose}
       footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={submit} disabled={busy}><UserCheck size={15} /> {task ? 'Save' : 'Log task'}</button></>}
     >
-      <div className="space-y-4">
-        {application && (
-          <p className="rounded-xl bg-white/[0.03] px-3 py-2 text-sm text-zinc-300 ring-1 ring-white/[0.06]">
-            For <span className="font-medium text-white">{application.title}</span>{application.company && <> — {application.company}</>}
-          </p>
-        )}
+      <div className="space-y-5">
+        <Field label="Where is it from? (platform)">
+          <PlatformPicker sites={sites} value={siteId} onChange={setSiteId} />
+        </Field>
         <Field label="What does the owner need to do?">
           <div className="flex flex-wrap gap-1.5">
             {(Object.keys(KIND_META) as OwnerTaskKind[]).map((k) => (
@@ -87,19 +147,17 @@ export function OwnerTaskModal({ track, application, task, onClose, onSaved }: {
           </div>
         </Field>
         <Field label="Title"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={placeholder} /></Field>
-        <div className="grid gap-4 sm:grid-cols-[1fr_11rem]">
-          <Field label="Link (interview / test page)"><input className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" /></Field>
-          <Field label="Must be done by"><input className="input" type="date" value={dueAt} onChange={(e) => setDueAt(e.target.value)} /></Field>
-        </div>
-        <Field label="Notes for the owner"><textarea className="input min-h-20" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. 30-min AI interview on React; link expires Friday; use the AI Training CV" /></Field>
+        <Field label="Link (interview / test page)"><input className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder={site?.url || 'https://…'} /></Field>
+        <Field label="Must be done by"><input className="input" type="date" value={dueAt} onChange={(e) => setDueAt(e.target.value)} /></Field>
+        <Field label="Notes for the owner"><textarea className="input min-h-28" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. 30-min AI interview on React; link expires Friday; use the AI Training CV" /></Field>
         {!task && <p className="text-xs text-zinc-500">The owner gets a Telegram message (if alerts are set up) and a daily reminder from 8am until it's done.</p>}
       </div>
-    </Modal>
+    </SidePanel>
   );
 }
 
-function OwnerTaskRow({ task, application, onChanged, onRemoved }: {
-  task: OwnerTask; application?: Application; onChanged: (t: OwnerTask) => void; onRemoved: () => void;
+function OwnerTaskRow({ task, application, site, onChanged, onRemoved }: {
+  task: OwnerTask; application?: Application; site?: Site; onChanged: (t: OwnerTask) => void; onRemoved: () => void;
 }) {
   const { user } = useAuth();
   const toast = useToast();
@@ -108,7 +166,7 @@ function OwnerTaskRow({ task, application, onChanged, onRemoved }: {
   const [text, setText] = useState('');
   const due = dueInfo(task.dueAt);
   const done = task.status === 'done';
-  const link = task.link || application?.url;
+  const link = task.link || application?.url || site?.url;
   const lastFollow = task.followUps.at(-1);
 
   const followUp = async () => {
@@ -138,6 +196,7 @@ function OwnerTaskRow({ task, application, onChanged, onRemoved }: {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={`chip ${KIND_META[task.kind].cls}`}>{KIND_META[task.kind].label}</span>
+            {site && <span className="chip bg-white/[0.04] text-zinc-200 ring-white/10">{site.region === 'nigerian' ? '🇳🇬' : '🌍'} {site.name}</span>}
             {done ? <span className="chip bg-emerald-500/10 text-emerald-300 ring-emerald-400/20"><Check size={11} /> Done {task.doneAt && timeAgo(task.doneAt)}</span> : <span className={`chip ${due.cls}`}>{due.text}</span>}
             {!done && task.followUps.length > 0 && <span className="chip bg-white/[0.04] text-zinc-400 ring-white/10"><BellRing size={11} /> Followed up {task.followUps.length}×</span>}
           </div>
@@ -183,9 +242,12 @@ export function OwnerTasksPanel({ track, applicationId, application, className =
   const owner = user.role === 'owner';
   const { tasks, setTasks } = useOwnerTasks();
   const [apps, setApps] = useState<Application[]>([]);
+  const [sites, setSites] = useState<Site[]>([]);
   const [adding, setAdding] = useState(false);
   const [showDone, setShowDone] = useState(false);
   useEffect(() => { if (!application) api.applications(track).then(setApps).catch(() => {}); }, [track, application]);
+  useEffect(() => { api.sites(track).then(setSites).catch(() => {}); }, [track]);
+  const siteOf = (t: OwnerTask) => sites.find((s) => s.id === t.siteId);
 
   const mine = (tasks ?? []).filter((t) => t.track === track && (!applicationId || t.applicationId === applicationId));
   const open = mine.filter((t) => t.status === 'open');
@@ -214,14 +276,14 @@ export function OwnerTasksPanel({ track, applicationId, application, className =
       </div>
 
       <div className="space-y-2">
-        {open.map((t) => <OwnerTaskRow key={t.id} task={t} application={appOf(t)} onChanged={replace} onRemoved={() => drop(t.id)} />)}
+        {open.map((t) => <OwnerTaskRow key={t.id} task={t} application={appOf(t)} site={siteOf(t)} onChanged={replace} onRemoved={() => drop(t.id)} />)}
         {!open.length && <p className="rounded-xl border border-dashed border-white/[0.08] px-3 py-3 text-center text-xs text-zinc-500">{compact ? 'Nothing waiting on the owner for this application.' : 'Nothing waiting — all clear.'}</p>}
         {done.length > 0 && (
           <button className="flex items-center gap-1 pt-1 text-xs text-zinc-500 hover:text-zinc-300" onClick={() => setShowDone(!showDone)}>
             <ChevronDown size={13} className={`transition ${showDone ? 'rotate-180' : ''}`} /> {showDone ? 'Hide' : 'Show'} {done.length} done
           </button>
         )}
-        {showDone && done.map((t) => <OwnerTaskRow key={t.id} task={t} application={appOf(t)} onChanged={replace} onRemoved={() => drop(t.id)} />)}
+        {showDone && done.map((t) => <OwnerTaskRow key={t.id} task={t} application={appOf(t)} site={siteOf(t)} onChanged={replace} onRemoved={() => drop(t.id)} />)}
       </div>
 
       {adding && <OwnerTaskModal track={track} application={application} onClose={() => setAdding(false)} onSaved={(t) => setTasks((ts) => [...(ts ?? []), t])} />}

@@ -31,7 +31,7 @@ export function dueLabel(dueAt: string, today = lagosToday()) {
 function describe(t: OwnerTask) {
   const appl = t.applicationId ? db.applications.find((a) => a.id === t.applicationId) : undefined;
   const site = t.siteId ? db.sites.find((s) => s.id === t.siteId) : undefined;
-  const where = appl ? `${appl.title}${appl.company ? ` — ${appl.company}` : ''}` : site?.name ?? '';
+  const where = [site?.name, appl && `${appl.title}${appl.company ? ` — ${appl.company}` : ''}`].filter(Boolean).join(' · ');
   const link = t.link || appl?.url || site?.url || '';
   return `<b>${esc(KIND_LABEL[t.kind])}</b>: ${link ? `<a href="${esc(link)}">${esc(t.title)}</a>` : esc(t.title)}${where ? ` (${esc(where)})` : ''} · ${dueLabel(t.dueAt)}`;
 }

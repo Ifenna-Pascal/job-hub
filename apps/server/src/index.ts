@@ -185,9 +185,24 @@ function nigerianKeys(t: Track) {
   keys.delete('');
   return keys;
 }
-/** A job is "Nigerian" when it's on one of the platforms in your Nigerian group (by name or apply link). */
+/**
+ * Can someone in Nigeria take this job? Yes when no location is given, or it says Nigeria / Africa /
+ * EMEA / worldwide / anywhere / plain "Remote". A specific place ("USA only", "San Francisco", "UK") means no.
+ */
+export function openToNigeria(location?: string) {
+  const loc = (location ?? '').trim();
+  if (!loc) return true;
+  if (/nigeria|africa|emea|world ?wide|anywhere|global|international|all countries/i.test(loc)) return true;
+  return !loc.replace(/\b(remote|fully|100%|work from home|wfh|flexible)\b|[^a-z]/gi, '');
+}
+
+/**
+ * A job is "Nigerian" when it's on one of the platforms in your Nigerian group (by name or apply link)
+ * and open to people in Nigeria — a Turing role that's "USA only" goes under Non-Nigerian.
+ */
 const isNigerian = (j: Job, keys: Set<string>) =>
-  keys.has(platformKey(j.platform || j.company || '')) || keys.has(hostKey(j.applyUrl)) || keys.has(platformKey(j.company || ''));
+  (keys.has(platformKey(j.platform || j.company || '')) || keys.has(hostKey(j.applyUrl)) || keys.has(platformKey(j.company || '')))
+  && openToNigeria(j.location);
 
 /** Group spelling variants of one hiring platform ("micro1", "Micro1", "micro1 AI") under one name. */
 function platformOf(j: Job, names: Map<string, string>) {

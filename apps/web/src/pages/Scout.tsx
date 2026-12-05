@@ -12,6 +12,9 @@ type Sort = 'newest' | 'match' | 'pay';
 
 const SOURCE_LABEL: Record<string, string> = { telegram: 'Telegram', myremotejobs: 'MyRemoteJobs', remoteok: 'Remote OK', weworkremotely: 'We Work Remotely', company: 'Careers page', remotive: 'Remotive', jobicy: 'Jobicy', himalayas: 'Himalayas' };
 const sourceLabel = (j: Job, s: string) => (s === 'telegram' && j.channel ? `@${j.channel}` : SOURCE_LABEL[s] ?? s);
+/** Where a job came from, with each Telegram channel as its own source ("telegram:GigFinderNG"). */
+const sourceKeys = (j: Job) => j.sources.map((s) => (s === 'telegram' && j.channel ? `telegram:${j.channel}` : s));
+const sourceKeyLabel = (k: string) => (k.startsWith('telegram:') ? `${k.slice(9)} · Telegram` : SOURCE_LABEL[k] ?? k);
 
 export default function Scout() {
   const track = useTrack();
@@ -24,7 +27,7 @@ export default function Scout() {
   const [source, setSource] = useState('all');
   const [platform, setPlatform] = useState('all');
   const [region, setRegion] = useState<'all' | Region>(() => (localStorage.getItem('scout-region') as Region | null) ?? 'all');
-  const pickRegion = (r: 'all' | Region) => { setRegion(r); setPlatform('all'); localStorage.setItem('scout-region', r); };
+  const pickRegion = (r: 'all' | Region) => { setRegion(r); setPlatform('all'); setSource('all'); localStorage.setItem('scout-region', r); };
   const [minPay, setMinPay] = useState('');
   const [selected, setSelected] = useState<Job | null>(null);
   const [showFilter, setShowFilter] = useState(false);
@@ -56,7 +59,6 @@ export default function Scout() {
   };
 
   const isMatch = (j: Job) => !!data && j.match.score >= data.minScore;
-  const sources = useMemo(() => [...new Set((data?.jobs ?? []).flatMap((j) => j.sources))], [data]);
 
   const inTab = (j: Job, t: Tab = tab) =>
     t === 'matches' ? isMatch(j) && j.status !== 'hidden' && !j.applicationId
@@ -87,7 +89,7 @@ export default function Scout() {
     return regional
       .filter((j) => {
         if (!inTab(j)) return false;
-        if (source !== 'all' && !j.sources.includes(source)) return false;
+        if (source !== 'all' && !sourceKeys(j).includes(source)) return false;
         if (platform !== 'all' && j.platform !== platform) return false;
         if (min && (j.payMax ?? 0) < min) return false;
         if (needle && !`${j.title} ${j.company} ${j.tags.join(' ')} ${j.overview}`.toLowerCase().includes(needle)) return false;
@@ -101,11 +103,24 @@ export default function Scout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regional, tab, sort, q, source, platform, minPay]);
 
-  /** Platforms present in the current tab and region (ignoring the platform filter), busiest first. */
+  /** Platforms present in the current tab, region and source (ignoring the platform filter), busiest first. */
   const platforms = useMemo(() => {
     const c = new Map<string, number>();
-    for (const j of regional) if (inTab(j)) c.set(j.platform, (c.get(j.platform) ?? 0) + 1);
+    for (const j of regional) if (inTab(j) && (source === 'all' || sourceKeys(j).includes(source))) c.set(j.platform, (c.get(j.platform) ?? 0) + 1);
     return [...c.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regional, tab, source]);
+
+  /** Sources present in the current tab and region, busiest first. */
+  const sourceCounts = useMemo(() => {
+    const c = new Map<string, number>();
+    let all = 0;
+    for (const j of regional) {
+      if (!inTab(j)) continue;
+      all++;
+      for (const k of new Set(sourceKeys(j))) c.set(k, (c.get(k) ?? 0) + 1);
+    }
+    return { all, list: [...c.entries()].sort((a, b) => b[1] - a[1]) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regional, tab]);
   const total = platforms.reduce((a, [, n]) => a + n, 0);
@@ -170,10 +185,6 @@ export default function Scout() {
           <Search size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-500" />
           <input className="input pl-9" placeholder="Search title, company, skills…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <select className="input w-auto" value={source} onChange={(e) => setSource(e.target.value)}>
-          <option value="all">All sources</option>
-          {sources.map((s) => <option key={s} value={s}>{SOURCE_LABEL[s] ?? s}</option>)}
-        </select>
         <div className="relative">
           <DollarSign size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-500" />
           <input className="input w-36 pl-8" type="number" min={0} placeholder="Min $/hr" value={minPay} onChange={(e) => setMinPay(e.target.value)} />
@@ -184,6 +195,24 @@ export default function Scout() {
           <option value="pay">Highest pay</option>
         </select>
       </div>
+
+      {sourceCounts.list.length > 1 && (
+        <div className="mb-4">
+          <p className="label mb-2">Source — where the job was found</p>
+          <div className="flex flex-wrap gap-1.5">
+            {[['all', sourceCounts.all] as [string, number], ...sourceCounts.list].map(([k, n]) => (
+              <button
+                key={k}
+                onClick={() => { setSource(k); setPlatform('all'); }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs ring-1 transition ${source === k ? 'bg-white text-zinc-900 ring-white' : 'bg-white/[0.03] text-zinc-300 ring-white/[0.07] hover:bg-white/[0.07]'}`}
+              >
+                {k === 'all' ? 'All sources' : sourceKeyLabel(k)}
+                <span className="font-mono text-[10px] text-zinc-500">{n}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {platforms.length > 1 && (
         <div className="mb-5">

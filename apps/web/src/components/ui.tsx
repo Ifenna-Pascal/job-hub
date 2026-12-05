@@ -206,6 +206,35 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   );
 }
 
+/**
+ * A panel that slides in from the right (like the job details drawer). It sits above modals,
+ * so it can open from inside one, and Escape closes only the panel.
+ */
+export function SidePanel({ title, subtitle, onClose, children, footer }: { title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+  return (
+    <Overlay>
+      <div className="animate-fade-in fixed inset-0 z-[60] flex justify-end overscroll-contain bg-black/50 backdrop-blur-[2px]" onMouseDown={onClose}>
+        <aside className="animate-slide-in flex h-full w-full max-w-xl flex-col border-l border-white/10 bg-panel shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+          <div className="flex items-start justify-between gap-4 border-b border-white/[0.06] p-6">
+            <div className="min-w-0">
+              {subtitle && <p className="text-sm text-zinc-500">{subtitle}</p>}
+              <h2 className="mt-1 text-xl font-semibold tracking-tight text-white">{title}</h2>
+            </div>
+            <button className="btn-ghost px-2" onClick={onClose} aria-label="Close"><X size={20} /></button>
+          </div>
+          <div className="flex-1 overflow-y-auto overscroll-contain p-6">{children}</div>
+          {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.06] p-4">{footer}</div>}
+        </aside>
+      </div>
+    </Overlay>
+  );
+}
+
 export function Field({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
   return (
     <div className={className}>
