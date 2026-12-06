@@ -4,6 +4,7 @@ import { notifyNewMatches } from './notify.js';
 import { scrapeRemoteOk, scrapeWeWorkRemotely, type ScrapedJob } from './scrapers/boards.js';
 import { scrapeCompanyBoard, scrapeHimalayas, scrapeJobicy, scrapeRemotive } from './scrapers/ats.js';
 import { scrapeMyRemoteJobs } from './scrapers/myremotejobs.js';
+import { scrapeExpertWoka } from './scrapers/expertwoka.js';
 import { isAggregator, scrapeTelegram } from './scrapers/telegram.js';
 import { TRACKS, type Job, type TelegramPost, type Track } from './types.js';
 
@@ -53,6 +54,7 @@ function plannedSources(): { label: string; run: () => Promise<ScrapedJob[]> }[]
     ...(s.remotive ? [{ label: 'Remotive', run: scrapeRemotive }] : []),
     ...(s.jobicy ? [{ label: 'Jobicy', run: scrapeJobicy }] : []),
     ...(s.himalayas ? [{ label: 'Himalayas', run: scrapeHimalayas }] : []),
+    ...(s.expertwoka ? [{ label: 'ExpertWoka', run: scrapeExpertWoka }] : []),
     ...s.companyBoards.filter((b) => b.enabled && b.slug).map((b) => ({ label: `${b.name} careers`, run: () => scrapeCompanyBoard(b) })),
   ];
 }
@@ -128,7 +130,8 @@ async function runScrape() {
         payMax: existing.payMax ?? job.payMax,
       });
     }
-    if (telegram.length) Object.assign(existing, { telegram, channel: telegram[0].channel, sourceUrl: existing.source === 'telegram' ? telegram[0].postUrl : existing.sourceUrl });
+    const channelPost = telegram.find((p) => !p.site);
+    if (telegram.length) Object.assign(existing, { telegram, channel: channelPost?.channel ?? existing.channel, sourceUrl: existing.source === 'telegram' && channelPost ? channelPost.postUrl : existing.sourceUrl });
   }
 
   // Drop jobs older than 21 days unless saved/applied.

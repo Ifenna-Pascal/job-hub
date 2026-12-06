@@ -74,12 +74,16 @@ export interface Site {
 export interface SiteUpdate { id: string; date: string; text: string; url: string; by: string }
 export interface Tweet { id: string; text: string; createdAt: string; url: string; likes?: number; reposts?: number }
 
-export type JobSource = 'telegram' | 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'company' | 'remotive' | 'jobicy' | 'himalayas';
+export type JobSource = 'telegram' | 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'company' | 'remotive' | 'jobicy' | 'himalayas' | 'expertwoka';
 
 /** A link found in a Telegram post: what it's called, what it's for, and the address. */
 export interface TelegramLink { label: string; about: string; url: string }
 /** One channel's post about a job. A job posted in several channels keeps one of these per channel, best first. */
-export interface TelegramPost { channel: string; postUrl: string; postedAt: string; text: string; links: TelegramLink[]; notes: string[] }
+export interface TelegramPost {
+  channel: string;
+  /** Set when the post is a website's listing (e.g. "ExpertWoka") rather than a Telegram channel's. */
+  site?: string;
+  postUrl: string; postedAt: string; text: string; links: TelegramLink[]; notes: string[] }
 
 export interface Job {
   id: string;
@@ -177,6 +181,7 @@ export interface Sources {
   remotive: boolean;
   jobicy: boolean;
   himalayas: boolean;
+  expertwoka: boolean;
 }
 
 export interface NotifySettings {

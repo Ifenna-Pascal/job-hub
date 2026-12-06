@@ -469,7 +469,7 @@ app.put('/api/settings/sources', requireOwner, (req, res) => {
       }))
       .filter((b: { name: string; slug: string }) => b.name && b.slug);
   }
-  for (const k of ['myremotejobs', 'remoteok', 'weworkremotely', 'remotive', 'jobicy', 'himalayas'] as const) if (typeof s[k] === 'boolean') db.sources[k] = s[k];
+  for (const k of ['myremotejobs', 'remoteok', 'weworkremotely', 'remotive', 'jobicy', 'himalayas', 'expertwoka'] as const) if (typeof s[k] === 'boolean') db.sources[k] = s[k];
   save();
   log(req, 'Updated job sources', '');
   res.json(db.sources);

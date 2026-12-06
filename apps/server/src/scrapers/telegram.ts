@@ -8,7 +8,7 @@ const PAGES = 4; // ~20 posts per page
 export const channelSlug = (name: string) => name.trim().replace(/^https?:\/\/t\.me\/(s\/)?/i, '').replace(/^@/, '').split(/[/?#]/)[0];
 
 /** Job-board sites that re-post roles; a direct link to the hiring platform is preferred over these. */
-export const AGGREGATORS = /(^|\.)(aitrainingjobs\.it|aitrainer\.jobs|aitrainer\.work|aitraining\.jobs|minirecruit\.com|digino\.org|labelingjobs\.net)$/i;
+export const AGGREGATORS = /(^|\.)(aitrainingjobs\.it|aitrainer\.jobs|aitrainer\.work|aitraining\.jobs|minirecruit\.com|digino\.org|labelingjobs\.net|expertwoka\.com)$/i;
 export const isAggregator = (url: string) => { try { return AGGREGATORS.test(new URL(url).hostname); } catch { return false; } };
 
 type Link = { text: string; href: string; button?: boolean };

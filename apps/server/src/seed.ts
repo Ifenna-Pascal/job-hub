@@ -63,6 +63,7 @@ export const defaultSources = (): Sources => ({
   remotive: true,
   jobicy: true,
   himalayas: true,
+  expertwoka: true,
 });
 
 /** The user's own AI list (Life Planner), in their order. URLs left blank where unknown. */

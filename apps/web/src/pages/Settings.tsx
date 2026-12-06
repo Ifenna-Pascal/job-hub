@@ -40,11 +40,12 @@ function SourcesSection({ s, owner, onSave }: { s: SettingsData; owner: boolean;
   const [src, setSrc] = useState(s.sources);
   const [channel, setChannel] = useState('');
   const [chTrack, setChTrack] = useState<Track>('ai');
-  const boards: { key: 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'remotive' | 'jobicy' | 'himalayas'; name: string; track: Track; note: string }[] = [
+  const boards: { key: 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'remotive' | 'jobicy' | 'himalayas' | 'expertwoka'; name: string; track: Track; note: string }[] = [
     { key: 'myremotejobs', name: 'MyRemoteJobs', track: 'ai', note: 'Hand-picked remote & AI roles' },
     { key: 'remotive', name: 'Remotive', track: 'ai', note: 'Searched for AI trainer, annotation, RLHF, LLM evaluation' },
     { key: 'jobicy', name: 'Jobicy', track: 'ai', note: 'AI, LLM and data-annotation tags' },
     { key: 'himalayas', name: 'Himalayas', track: 'ai', note: 'Searched for AI trainer, annotation, RLHF, LLM evaluation' },
+    { key: 'expertwoka', name: 'ExpertWoka', track: 'ai', note: 'The 60 newest AI training and expert roles, with the direct apply link from each listing' },
     { key: 'remoteok', name: 'Remote OK', track: 'frontend', note: 'Front-end, React & JavaScript tags' },
     { key: 'weworkremotely', name: 'We Work Remotely', track: 'frontend', note: 'Front-end & full-stack categories' },
   ];

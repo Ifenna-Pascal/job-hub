@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Bookmark, BookmarkCheck, CheckCircle2, DollarSign, EyeOff, Loader2, MapPin, PenLine, Radar, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, X, ExternalLink,
+  Bookmark, BookmarkCheck, CheckCircle2, DollarSign, EyeOff, Globe, Loader2, MapPin, PenLine, Radar, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, X, ExternalLink,
 } from 'lucide-react';
 import { api, type FilterSettings, type Job, type JobDetails, type JobStatus, type JobsResponse, type Region, type Track } from '../api';
 import { CopyButton, Empty, Field, Modal, Overlay, PageHeader, Tabs, TrackEyebrow, timeAgo, useToast, useTrack } from '../components/ui';
@@ -10,10 +10,10 @@ import { DraftModal, LogApplicationModal } from '../components/dialogs';
 type Tab = 'matches' | 'saved' | 'applied' | 'all' | 'hidden';
 type Sort = 'newest' | 'match' | 'pay';
 
-const SOURCE_LABEL: Record<string, string> = { telegram: 'Telegram', myremotejobs: 'MyRemoteJobs', remoteok: 'Remote OK', weworkremotely: 'We Work Remotely', company: 'Careers page', remotive: 'Remotive', jobicy: 'Jobicy', himalayas: 'Himalayas' };
+const SOURCE_LABEL: Record<string, string> = { telegram: 'Telegram', myremotejobs: 'MyRemoteJobs', remoteok: 'Remote OK', weworkremotely: 'We Work Remotely', company: 'Careers page', remotive: 'Remotive', jobicy: 'Jobicy', himalayas: 'Himalayas', expertwoka: 'ExpertWoka' };
 /** Where a job came from, with each Telegram channel as its own source ("telegram:GigFinderNG"). */
 const sourceKeys = (j: Job) => j.sources.flatMap((s) =>
-  s !== 'telegram' ? [s] : j.telegram?.length ? j.telegram.map((p) => `telegram:${p.channel}`) : j.channel ? [`telegram:${j.channel}`] : [s]);
+  s !== 'telegram' ? [s] : j.telegram?.some((p) => !p.site) ? j.telegram.filter((p) => !p.site).map((p) => `telegram:${p.channel}`) : j.channel ? [`telegram:${j.channel}`] : [s]);
 const sourceKeyLabel = (k: string) => (k.startsWith('telegram:') ? `${k.slice(9)} · Telegram` : SOURCE_LABEL[k] ?? k);
 
 export default function Scout() {
@@ -481,8 +481,10 @@ function TelegramSection({ posts }: { posts: NonNullable<Job['telegram']> }) {
   return (
     <div className="mb-6 rounded-2xl border border-sky-400/15 bg-sky-500/[0.03] p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="label mb-0 flex items-center gap-1.5"><Send size={12} className="text-sky-300" /> From Telegram · @{best.channel}</p>
-        <a href={best.postUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white"><ExternalLink size={12} /> Open the post · {timeAgo(best.postedAt)}</a>
+        <p className="label mb-0 flex items-center gap-1.5">
+          {best.site ? <><Globe size={12} className="text-sky-300" /> From {best.site}</> : <><Send size={12} className="text-sky-300" /> From Telegram · @{best.channel}</>}
+        </p>
+        <a href={best.postUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white"><ExternalLink size={12} /> {best.site ? 'Open the listing' : 'Open the post'} · {timeAgo(best.postedAt)}</a>
       </div>
 
       {best.links.length > 0 && (
@@ -520,7 +522,7 @@ function TelegramSection({ posts }: { posts: NonNullable<Job['telegram']> }) {
           <div className="space-y-1.5">
             {others.map((p) => (
               <div key={p.channel} className="rounded-xl border border-white/[0.05] bg-black/10 px-3 py-2 text-sm">
-                <a href={p.postUrl} target="_blank" rel="noreferrer" className="font-medium text-zinc-200 hover:text-white">@{p.channel}</a>
+                <a href={p.postUrl} target="_blank" rel="noreferrer" className="font-medium text-zinc-200 hover:text-white">{p.site ?? `@${p.channel}`}</a>
                 <span className="text-xs text-zinc-500"> · {timeAgo(p.postedAt)}</span>
                 {p.links.filter((l) => !best.links.some((b) => b.url === l.url)).map((l) => (
                   <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="mt-1 flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white">

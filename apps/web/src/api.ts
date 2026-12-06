@@ -69,7 +69,7 @@ export interface OwnerTask {
 
 export interface TelegramLink { label: string; about: string; url: string }
 /** One Telegram channel's post about a job; jobs posted in several channels list each one, best first. */
-export interface TelegramPost { channel: string; postUrl: string; postedAt: string; text: string; links: TelegramLink[]; notes: string[] }
+export interface TelegramPost { channel: string; site?: string; postUrl: string; postedAt: string; text: string; links: TelegramLink[]; notes: string[] }
 
 export interface User { id: string; name: string; username: string; role: 'owner' | 'assistant'; createdAt: string }
 export interface Activity { id: string; at: string; userName: string; action: string; detail: string; track?: Track }
@@ -77,7 +77,7 @@ export interface TelegramChannel { id: string; name: string; track: Track; enabl
 export interface Settings {
   sources: {
     telegramChannels: TelegramChannel[]; companyBoards: CompanyBoard[];
-    myremotejobs: boolean; remoteok: boolean; weworkremotely: boolean; remotive: boolean; jobicy: boolean; himalayas: boolean;
+    myremotejobs: boolean; remoteok: boolean; weworkremotely: boolean; remotive: boolean; jobicy: boolean; himalayas: boolean; expertwoka: boolean;
   };
   notify: { enabled: boolean; botToken: string; chatId: string; tracks: Track[] };
   ai: { hasKey: boolean; keySource: 'settings' | 'env' | null };
