@@ -1,7 +1,7 @@
 import { db } from './db.js';
 import type { Job, Track } from './types.js';
 
-const TRACK_LABEL: Record<Track, string> = { ai: 'AI', frontend: 'Front-end' };
+const TRACK_LABEL: Record<Track, string> = { ai: 'AI', frontend: 'Software' };
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
 export async function sendTelegram(text: string, botToken = db.notify.botToken, chatId = db.notify.chatId) {

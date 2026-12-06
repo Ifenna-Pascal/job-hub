@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bell, CalendarClock, ExternalLink, FileText, KanbanSquare, List, PenLine, Plus, Search, Trash2, UserCheck } from 'lucide-react';
 import { api, STAGES, type Application, type CvFile, type Site, type Stage } from '../api';
-import { Empty, Field, Modal, PageHeader, STAGE_META, Tabs, TrackEyebrow, fmtDate, timeAgo, today, useToast, useTrack } from '../components/ui';
+import { Empty, Field, Modal, PageHeader, STAGE_META, Tabs, TrackEyebrow, fmtDate, timeAgo, today, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
 import { DraftModal, LogApplicationModal } from '../components/dialogs';
 import { OwnerTasksPanel, useOwnerTasks } from '../components/OwnerTasks';
 
@@ -11,6 +11,7 @@ const isDue = (a: Application) => !!a.followUpAt && a.followUpAt <= today() && B
 export default function Applications() {
   const track = useTrack();
   const toast = useToast();
+  const confirm = useConfirm();
   const [apps, setApps] = useState<Application[] | null>(null);
   const [cvs, setCvs] = useState<CvFile[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -44,7 +45,7 @@ export default function Applications() {
     if (patch.stage) toast(`Moved to ${STAGE_META[patch.stage].label}`);
   };
   const remove = async (a: Application) => {
-    if (!confirm(`Delete "${a.title}"?`)) return;
+    if (!(await confirm({ title: 'Delete this application?', message: <>“{a.title}” at {a.company || 'this company'} and its notes will be removed.</>, danger: true }))) return;
     await api.deleteApplication(a.id);
     setApps((list) => list?.filter((x) => x.id !== a.id) ?? null);
     setOpen(null);
@@ -52,6 +53,7 @@ export default function Applications() {
 
   const closed = filtered.filter((a) => a.stage === 'rejected' || a.stage === 'withdrawn');
 
+  if (!apps) return <PageSkeleton />;
   return (
     <>
       <PageHeader

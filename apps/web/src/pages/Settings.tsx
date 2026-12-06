@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AtSign, Bot, Building2, DatabaseBackup, Download, Upload, KeyRound, Plus, Radio, Send, Trash2, UserRound, Users } from 'lucide-react';
 import { api, TRACKS, type Ats, type Settings as SettingsData, type Track, type User } from '../api';
 import { useAuth } from '../auth';
-import { Field, Modal, PageHeader, Section, TRACK_META, Toggle, fmtDate, uid, useToast } from '../components/ui';
+import { Field, Modal, PageHeader, Section, TRACK_META, Toggle, fmtDate, uid, useToast, PageSkeleton, useConfirm } from '../components/ui';
 
 export default function Settings() {
   const { user } = useAuth();
@@ -10,7 +10,7 @@ export default function Settings() {
   const owner = user.role === 'owner';
   const [s, setS] = useState<SettingsData | null>(null);
   useEffect(() => { api.settings().then(setS); }, []);
-  if (!s) return <p className="text-sm text-zinc-500">Loading…</p>;
+  if (!s) return <PageSkeleton />;
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); toast(ok); api.settings().then(setS); } catch (e) { toast((e as Error).message, 'err'); }
@@ -40,14 +40,16 @@ function SourcesSection({ s, owner, onSave }: { s: SettingsData; owner: boolean;
   const [src, setSrc] = useState(s.sources);
   const [channel, setChannel] = useState('');
   const [chTrack, setChTrack] = useState<Track>('ai');
-  const boards: { key: 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'remotive' | 'jobicy' | 'himalayas' | 'expertwoka'; name: string; track: Track; note: string }[] = [
+  const boards: { key: 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'remotive' | 'jobicy' | 'himalayas' | 'expertwoka' | 'hackernews' | 'arbeitnow'; name: string; track: Track; note: string }[] = [
     { key: 'myremotejobs', name: 'MyRemoteJobs', track: 'ai', note: 'Hand-picked remote & AI roles' },
     { key: 'remotive', name: 'Remotive', track: 'ai', note: 'Searched for AI trainer, annotation, RLHF, LLM evaluation' },
     { key: 'jobicy', name: 'Jobicy', track: 'ai', note: 'AI, LLM and data-annotation tags' },
     { key: 'himalayas', name: 'Himalayas', track: 'ai', note: 'Searched for AI trainer, annotation, RLHF, LLM evaluation' },
     { key: 'expertwoka', name: 'ExpertWoka', track: 'ai', note: 'The 60 newest AI training and expert roles, with the direct apply link from each listing' },
-    { key: 'remoteok', name: 'Remote OK', track: 'frontend', note: 'Front-end, React & JavaScript tags' },
-    { key: 'weworkremotely', name: 'We Work Remotely', track: 'frontend', note: 'Front-end & full-stack categories' },
+    { key: 'hackernews', name: 'Hacker News: Who is hiring?', track: 'frontend', note: 'Every company post in this month’s thread, with its apply links and emails' },
+    { key: 'remoteok', name: 'Remote OK', track: 'frontend', note: 'Front-end, back-end, full-stack, React, Node, Go & TypeScript tags' },
+    { key: 'weworkremotely', name: 'We Work Remotely', track: 'frontend', note: 'Front-end, back-end & full-stack categories' },
+    { key: 'arbeitnow', name: 'Arbeitnow', track: 'frontend', note: 'Remote roles from its free job feed (mostly Europe)' },
   ];
   return (
     <Section
@@ -215,6 +217,7 @@ function AiSection({ s, owner, onSave }: { s: SettingsData; owner: boolean; onSa
 
 function TeamSection() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [users, setUsers] = useState<User[]>([]);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: '', username: '', password: '' });
@@ -235,7 +238,7 @@ function TeamSection() {
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-xs font-semibold text-zinc-200">{u.name.slice(0, 1)}</span>
             <div className="flex-1"><p className="text-sm text-zinc-100">{u.name}</p><p className="text-xs text-zinc-500">@{u.username} · since {fmtDate(u.createdAt)}</p></div>
             <span className={`chip ${u.role === 'owner' ? 'bg-violet-500/10 text-violet-200 ring-violet-400/20' : 'bg-white/[0.04] text-zinc-300 ring-white/10'}`}>{u.role}</span>
-            {u.role !== 'owner' && <button className="btn-ghost px-1.5 hover:text-rose-300" onClick={async () => { if (confirm(`Remove ${u.name}?`)) { await api.removeUser(u.id); load(); } }}><Trash2 size={14} /></button>}
+            {u.role !== 'owner' && <button className="btn-ghost px-1.5 hover:text-rose-300" onClick={async () => { if (await confirm({ title: `Remove ${u.name}?`, message: 'They will no longer be able to sign in.', confirmLabel: 'Remove', danger: true })) { await api.removeUser(u.id); load(); } }}><Trash2 size={14} /></button>}
           </div>
         ))}
       </div>
@@ -254,9 +257,10 @@ function TeamSection() {
 
 function BackupSection() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const restore = async (file: File) => {
-    if (!confirm('Replace everything on this site (accounts, sites, applications, drafts, CVs) with this backup? You will need to sign in again with the accounts from the backup.')) return;
+    if (!(await confirm({ title: 'Restore this backup?', message: 'Everything here (accounts, sites, applications, drafts, CVs) will be replaced with the backup. You will need to sign in again with the accounts from the backup.', confirmLabel: 'Replace everything', danger: true }))) return;
     setBusy(true);
     try { await api.restoreBackup(file); toast('Backup restored — sign in again'); setTimeout(() => location.reload(), 900); }
     catch (e) { toast((e as Error).message, 'err'); }

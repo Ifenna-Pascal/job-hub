@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Briefcase, Loader2 } from 'lucide-react';
 import { api, authEvents, type User } from './api';
+import { Loader } from './components/ui';
 
 const AuthCtx = createContext<{ user: User; signOut: () => void } | null>(null);
 export const useAuth = () => useContext(AuthCtx)!;
@@ -14,7 +15,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     refresh();
   }, []);
 
-  if (state.loading) return <div className="grid min-h-screen place-items-center"><Loader2 className="animate-spin text-zinc-600" /></div>;
+  if (state.loading) return <Loader label="Opening Job Hub" className="min-h-screen" />;
   if (!state.user) return <SignIn setup={state.needsSetup} needsCode={!!state.setupCode} onDone={(user) => setState({ loading: false, needsSetup: false, user })} />;
 
   const signOut = async () => { await api.logout(); setState((s) => ({ ...s, user: null })); };

@@ -11,12 +11,13 @@ import { fetchMyRemoteJobsDetails } from './scrapers/myremotejobs.js';
 import { fetchGenericDetails } from './scrapers/generic.js';
 import { channelSlug } from './scrapers/telegram.js';
 import { sendTelegram } from './notify.js';
-import { cvText, draft, type DraftKind } from './ai.js';
+import { cvText, draft, fileText, type DraftKind } from './ai.js';
+import { cvForJob, fillLetter, letterForJob } from './roles.js';
 import { makeSite, uid } from './seed.js';
 import { cleanHandle, latestTweets } from './x.js';
 import { starterPlan } from './planner.js';
 import { ownerTaskRoutes, startOwnerReminders } from './ownerTasks.js';
-import { STAGES, TRACKS, type Application, type Draft, type Job, type JobStatus, type PlannerTask, type WeekGoal, type Site, type Stage, type Track } from './types.js';
+import { ROLE_KINDS, STAGES, TRACKS, type Application, type CoverLetter, type CvFile, type Draft, type RoleKind, type Job, type JobStatus, type PlannerTask, type WeekGoal, type Site, type Stage, type Track } from './types.js';
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
@@ -30,13 +31,13 @@ function track(req: Request, res: Response): Track | null {
   if (!TRACKS.includes(t)) { res.status(400).json({ error: 'Unknown track' }); return null; }
   return t;
 }
-const LABEL: Record<Track, string> = { ai: 'AI', frontend: 'Front-end' };
+const LABEL: Record<Track, string> = { ai: 'AI', frontend: 'Software' };
 
 /* ---------------- Info bank ---------------- */
 
 app.get('/api/:track/bank', (req, res) => {
   const t = track(req, res); if (!t) return;
-  res.json({ ...db.banks[t], cvs: db.cvs.filter((c) => c.track === t).map(({ text: _t, ...c }) => c) });
+  res.json({ ...db.banks[t], cvs: db.cvs.filter((c) => c.track === t).map(({ text, ...c }) => ({ ...c, textLength: text?.length ?? 0 })) });
 });
 
 app.put('/api/:track/bank', (req, res) => {
@@ -52,34 +53,64 @@ app.put('/api/:track/bank', (req, res) => {
 
 /* ---------------- CV versions ---------------- */
 
-const upload = multer({
+const DOC_TYPES = /\.(pdf|docx?|txt|md)$/i;
+const upload = (prefix: string) => multer({
   storage: multer.diskStorage({
     destination: UPLOAD_DIR,
-    filename: (_req, file, cb) => cb(null, `cv-${Date.now()}${path.extname(file.originalname).toLowerCase() || '.pdf'}`),
+    filename: (_req, file, cb) => cb(null, `${prefix}-${Date.now()}${path.extname(file.originalname).toLowerCase() || '.pdf'}`),
   }),
+  fileFilter: (_req, file, cb) => cb(null, DOC_TYPES.test(file.originalname)),
   limits: { fileSize: 10 * 1024 * 1024 },
 });
+const roleKind = (v: unknown): RoleKind | undefined => (ROLE_KINDS.includes(v as RoleKind) ? (v as RoleKind) : undefined);
+const withoutText = ({ text, ...c }: CvFile) => ({ ...c, textLength: text?.length ?? 0 });
 
-app.post('/api/:track/cvs', upload.single('file'), async (req, res) => {
+/** Remove a stored file unless another record still uses it. */
+function dropStored(name: string) {
+  if (!name || db.cvs.some((c) => c.storedName === name)) return;
+  fs.rm(path.join(UPLOAD_DIR, name), () => {});
+  dropFile(name).catch(() => {});
+}
+
+/** Upload a CV. With a role kind (Software Jobs), it fills that slot, replacing the CV already in it. */
+app.post('/api/:track/cvs', upload('cv').single('file'), async (req, res) => {
   const t = track(req, res); if (!t) return;
-  if (!req.file) return res.status(400).json({ error: 'No file' });
-  const first = !db.cvs.some((c) => c.track === t);
-  const cv = { id: uid(), track: t, label: String(req.body?.label || req.file.originalname.replace(/\.[^.]+$/, '')), fileName: req.file.originalname, storedName: req.file.filename, uploadedAt: now(), isDefault: first };
+  if (!req.file) return res.status(400).json({ error: 'Choose a PDF, Word (.docx) or text file' });
+  const kind = roleKind(req.body?.kind);
+  const replaced = kind ? db.cvs.find((c) => c.track === t && c.kind === kind) : undefined;
+  const first = !db.cvs.some((c) => c.track === t && c !== replaced);
+  const cv: CvFile = {
+    id: replaced?.id ?? uid(), track: t, label: String(req.body?.label || req.file.originalname.replace(/\.[^.]+$/, '')),
+    fileName: req.file.originalname, storedName: req.file.filename, uploadedAt: now(), isDefault: replaced?.isDefault ?? first, ...(kind ? { kind } : {}),
+  };
   try { await storeFile(cv.storedName); } catch (e) { return res.status(500).json({ error: `Could not store the file: ${(e as Error).message}` }); }
+  if (replaced) { db.cvs = db.cvs.filter((c) => c !== replaced); dropStored(replaced.storedName); }
   db.cvs.push(cv);
+  await cvText(cv); // read the text now so it can be checked straight away
   save();
-  log(req, 'Uploaded CV', cv.label, t);
-  void cvText(cv);
-  res.json(cv);
+  log(req, replaced ? 'Replaced CV' : 'Uploaded CV', cv.label, t);
+  res.json(withoutText(cv));
+});
+
+app.get('/api/cvs/:id/text', async (req, res) => {
+  const cv = db.cvs.find((c) => c.id === req.params.id);
+  if (!cv) return res.status(404).end();
+  res.json({ text: await cvText(cv) });
 });
 
 app.put('/api/cvs/:id', (req, res) => {
   const cv = db.cvs.find((c) => c.id === req.params.id);
   if (!cv) return res.status(404).end();
   if (typeof req.body?.label === 'string') cv.label = req.body.label;
+  if (typeof req.body?.text === 'string') cv.text = req.body.text;
+  const kind = roleKind(req.body?.kind);
+  if (kind) {
+    if (db.cvs.some((c) => c !== cv && c.track === cv.track && c.kind === kind)) return res.status(409).json({ error: 'That slot already has a CV' });
+    cv.kind = kind;
+  }
   if (req.body?.isDefault) for (const c of db.cvs) if (c.track === cv.track) c.isDefault = c.id === cv.id;
   save();
-  res.json(cv);
+  res.json(withoutText(cv));
 });
 
 app.delete('/api/cvs/:id', (req, res) => {
@@ -87,11 +118,91 @@ app.delete('/api/cvs/:id', (req, res) => {
   if (!cv) return res.status(404).end();
   db.cvs = db.cvs.filter((c) => c.id !== cv.id);
   if (cv.isDefault) { const next = db.cvs.find((c) => c.track === cv.track); if (next) next.isDefault = true; }
-  if (!db.cvs.some((c) => c.storedName === cv.storedName)) { fs.rm(path.join(UPLOAD_DIR, cv.storedName), () => {}); dropFile(cv.storedName).catch(() => {}); }
+  dropStored(cv.storedName);
   save();
   log(req, 'Deleted CV', cv.label, cv.track);
   res.json({ ok: true });
 });
+
+/* ---------------- Cover letters ---------------- */
+
+/** Add a cover letter: upload a file (its text is read out) or paste the text. */
+app.post('/api/:track/cover-letters', upload('letter').single('file'), async (req, res) => {
+  const t = track(req, res); if (!t) return;
+  let text = String(req.body?.text ?? '');
+  if (req.file) {
+    const file = path.join(UPLOAD_DIR, req.file.filename);
+    text = await fileText(file);
+    fs.rm(file, () => {}); // only the text is kept
+    if (!text) return res.status(400).json({ error: 'Could not read any text from that file. Try a .docx, a text PDF or paste the letter.' });
+  }
+  const kind = roleKind(req.body?.kind) ?? 'general';
+  const letter: CoverLetter = {
+    id: uid(), name: String(req.body?.name || req.file?.originalname.replace(/\.[^.]+$/, '') || 'Cover letter'), kind,
+    text, fileName: req.file?.originalname ?? '', createdAt: now(), updatedAt: now(),
+  };
+  db.banks[t].coverLetters.push(letter);
+  save();
+  log(req, 'Added cover letter', letter.name, t);
+  res.json(letter);
+});
+
+const findLetter = (id: string) => {
+  for (const t of TRACKS) { const l = db.banks[t].coverLetters.find((x) => x.id === id); if (l) return { t, l }; }
+  return null;
+};
+
+app.put('/api/cover-letters/:id', (req, res) => {
+  const found = findLetter(req.params.id);
+  if (!found) return res.status(404).end();
+  const { l } = found;
+  if (typeof req.body?.name === 'string') l.name = req.body.name;
+  if (typeof req.body?.text === 'string') l.text = req.body.text;
+  if (req.body?.kind) l.kind = roleKind(req.body.kind) ?? 'general';
+  l.updatedAt = now();
+  save();
+  res.json(l);
+});
+
+app.delete('/api/cover-letters/:id', (req, res) => {
+  const found = findLetter(req.params.id);
+  if (!found) return res.status(404).end();
+  db.banks[found.t].coverLetters = db.banks[found.t].coverLetters.filter((x) => x !== found.l);
+  save();
+  log(req, 'Deleted cover letter', found.l.name, found.t);
+  res.json({ ok: true });
+});
+
+/**
+ * A job's own copy of a cover letter: the letter with {company}/{role} filled in, or (ai=true) adapted
+ * to the job by Claude. Saved as a draft for that job, so it can be edited any time.
+ */
+app.post('/api/:track/cover-letters/:id/for-job', async (req, res) => {
+  const t = track(req, res); if (!t) return;
+  const job = req.body?.jobId ? db.jobs[req.body.jobId] : undefined;
+  const letter = db.banks[t].coverLetters.find((x) => x.id === req.params.id) ?? letterForJob(t, job);
+  if (!letter) return res.status(404).json({ error: 'Add a cover letter in Info Bank first' });
+  const filled = fillLetter(letter.text, { company: job?.company ?? String(req.body?.company ?? ''), role: job?.title ?? String(req.body?.jobTitle ?? 'this role'), name: db.banks[t].profile.fullName });
+  let result: { text: string; ai: boolean; error?: string } = { text: filled, ai: false };
+  if (req.body?.ai && job) {
+    await ensureDetails(job);
+    result = await draft({ track: t, kind: 'cover_letter', job, letter: filled });
+    if (result.ai) log(req, 'Tailored cover letter with AI', `${job.title} — ${job.company}`, t);
+  }
+  const saved: Draft = {
+    id: uid(), kind: 'cover_letter', question: '', jobId: job?.id ?? null, templateId: letter.id,
+    jobTitle: job?.title ?? String(req.body?.jobTitle ?? ''), company: job?.company ?? String(req.body?.company ?? ''),
+    text: result.text, ai: result.ai, createdAt: now(), updatedAt: now(), createdBy: req.user!.name,
+  };
+  db.banks[t].drafts.unshift(saved);
+  save();
+  res.json({ ...result, draft: saved });
+});
+
+async function ensureDetails(job: Job) {
+  if (db.jobDetails[job.id]?.sections.length) return;
+  try { db.jobDetails[job.id] = { ...(job.detailUrl ? await fetchMyRemoteJobsDetails(job.detailUrl) : await fetchGenericDetails(job.applyUrl)), v: DETAILS_VERSION }; } catch { /* use the overview */ }
+}
 
 app.get('/api/cvs/:id/file', (req, res) => {
   const cv = db.cvs.find((c) => c.id === req.params.id);
@@ -115,7 +226,10 @@ app.get('/api/sites/:id', (req, res) => {
 
 app.post('/api/:track/sites', (req, res) => {
   const t = track(req, res); if (!t) return;
-  const site = makeSite(t, req.body?.region === 'global' ? 'global' : 'nigerian', String(req.body?.name || 'New site'), String(req.body?.url || ''));
+  const groups = ['board', 'community', 'network', 'company', 'nigerian'];
+  const group = groups.includes(req.body?.group) ? req.body.group : undefined;
+  const region = group ? (group === 'nigerian' ? 'nigerian' : 'global') : req.body?.region === 'global' ? 'global' : 'nigerian';
+  const site = { ...makeSite(t, region, String(req.body?.name || 'New site'), String(req.body?.url || '')), ...(group ? { group } : {}) };
   db.sites.push(site);
   save();
   log(req, 'Added site', site.name, t);
@@ -277,7 +391,7 @@ app.post('/api/:track/applications', (req, res) => {
     url: String(b.url ?? job?.applyUrl ?? ''),
     pay: String(b.pay ?? job?.pay ?? ''),
     stage: 'applied',
-    cvId: b.cvId ?? db.cvs.find((c) => c.track === t && c.isDefault)?.id ?? null,
+    cvId: b.cvId ?? cvForJob(t, job ?? { title: String(b.title ?? ''), tags: [] })?.id ?? null,
     appliedAt: at,
     followUpAt: b.followUpAt ?? new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10),
     notes: String(b.notes ?? ''),
@@ -324,9 +438,7 @@ app.post('/api/:track/draft', async (req, res) => {
   const t = track(req, res); if (!t) return;
   const kind = (['cover_letter', 'answer', 'pitch'].includes(req.body?.kind) ? req.body.kind : 'cover_letter') as DraftKind;
   const job = req.body?.jobId ? db.jobs[req.body.jobId] : undefined;
-  if (job && !db.jobDetails[job.id]?.sections.length) {
-    try { db.jobDetails[job.id] = { ...(job.detailUrl ? await fetchMyRemoteJobsDetails(job.detailUrl) : await fetchGenericDetails(job.applyUrl)), v: DETAILS_VERSION }; } catch { /* draft from overview */ }
-  }
+  if (job) await ensureDetails(job);
   const result = await draft({ track: t, kind, job, question: req.body?.question, cvId: req.body?.cvId });
   if (result.ai) log(req, 'Drafted with AI', `${kind.replace('_', ' ')}${job ? ` — ${job.title}` : ''}`, t);
   const saved: Draft = {
@@ -469,7 +581,7 @@ app.put('/api/settings/sources', requireOwner, (req, res) => {
       }))
       .filter((b: { name: string; slug: string }) => b.name && b.slug);
   }
-  for (const k of ['myremotejobs', 'remoteok', 'weworkremotely', 'remotive', 'jobicy', 'himalayas', 'expertwoka'] as const) if (typeof s[k] === 'boolean') db.sources[k] = s[k];
+  for (const k of ['myremotejobs', 'remoteok', 'weworkremotely', 'remotive', 'jobicy', 'himalayas', 'expertwoka', 'hackernews', 'arbeitnow'] as const) if (typeof s[k] === 'boolean') db.sources[k] = s[k];
   save();
   log(req, 'Updated job sources', '');
   res.json(db.sources);

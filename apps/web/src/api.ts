@@ -6,7 +6,10 @@ export interface Profile {
   linkedin: string; github: string; portfolio: string; hourlyRate: string; availability: string;
   assistantNotes: string;
 }
-export interface CvFile { id: string; track: Track; label: string; fileName: string; uploadedAt: string; isDefault: boolean }
+export type RoleKind = 'frontend' | 'backend' | 'fullstack';
+export const ROLE_KINDS: RoleKind[] = ['frontend', 'backend', 'fullstack'];
+export interface CvFile { id: string; track: Track; label: string; fileName: string; uploadedAt: string; isDefault: boolean; kind?: RoleKind; textLength?: number }
+export interface CoverLetter { id: string; name: string; kind: RoleKind | 'general'; text: string; fileName: string; createdAt: string; updatedAt: string }
 export interface KV { id: string; label: string; value: string }
 export interface Answer { id: string; question: string; answer: string }
 export type TaskCategory = 'routine' | 'apply' | 'scout' | 'profile' | 'assessment' | 'followup' | 'learn' | 'admin' | 'review' | 'rest';
@@ -17,9 +20,9 @@ export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: s
 export type DraftKind = 'cover_letter' | 'answer' | 'pitch';
 export interface SavedDraft {
   id: string; kind: DraftKind; question: string; jobId: string | null; jobTitle: string; company: string;
-  text: string; ai: boolean; createdAt: string; updatedAt: string; createdBy: string;
+  text: string; ai: boolean; createdAt: string; updatedAt: string; createdBy: string; templateId?: string;
 }
-export interface Bank { profile: Profile; customFields: KV[]; answers: Answer[]; drafts: SavedDraft[]; cvs: CvFile[] }
+export interface Bank { profile: Profile; customFields: KV[]; answers: Answer[]; drafts: SavedDraft[]; cvs: CvFile[]; coverLetters: CoverLetter[] }
 
 export interface LinkItem { id: string; label: string; url: string }
 export interface Hint { id: string; text: string; done: boolean }
@@ -27,8 +30,9 @@ export interface Earning { id: string; date: string; amount: number; currency: '
 export interface Assessment { id: string; name: string; date: string; status: 'pending' | 'passed' | 'failed'; score: string; note: string }
 export type SiteStatus = 'not_started' | 'applied' | 'in_review' | 'onboarding' | 'active' | 'rejected';
 export type Region = 'nigerian' | 'global';
+export type SiteGroup = 'board' | 'community' | 'network' | 'company' | 'nigerian';
 export interface Site {
-  id: string; track: Track; region: Region; name: string; url: string; status: SiteStatus; accountEmail: string;
+  id: string; track: Track; region: Region; group?: SiteGroup; name: string; url: string; status: SiteStatus; accountEmail: string;
   notes: string; links: LinkItem[]; hints: Hint[]; earnings: Earning[]; assessments: Assessment[];
   twitter: string; updates: SiteUpdate[]; updatedAt: string;
 }
@@ -77,7 +81,7 @@ export interface TelegramChannel { id: string; name: string; track: Track; enabl
 export interface Settings {
   sources: {
     telegramChannels: TelegramChannel[]; companyBoards: CompanyBoard[];
-    myremotejobs: boolean; remoteok: boolean; weworkremotely: boolean; remotive: boolean; jobicy: boolean; himalayas: boolean; expertwoka: boolean;
+    myremotejobs: boolean; remoteok: boolean; weworkremotely: boolean; remotive: boolean; jobicy: boolean; himalayas: boolean; expertwoka: boolean; hackernews: boolean; arbeitnow: boolean;
   };
   notify: { enabled: boolean; botToken: string; chatId: string; tracks: Track[] };
   ai: { hasKey: boolean; keySource: 'settings' | 'env' | null };
@@ -127,18 +131,32 @@ export const api = {
 
   bank: (t: Track) => req<Bank>(`/api/${t}/bank`),
   saveBank: (t: Track, b: Partial<Bank>) => send('PUT', `/api/${t}/bank`, b),
-  uploadCv: (t: Track, file: File, label: string) => {
+  uploadCv: (t: Track, file: File, label: string, kind?: RoleKind) => {
     const fd = new FormData();
     fd.append('label', label);
+    if (kind) fd.append('kind', kind);
     fd.append('file', file);
     return req<CvFile>(`/api/${t}/cvs`, { method: 'POST', body: fd });
   },
-  updateCv: (id: string, b: { label?: string; isDefault?: boolean }) => send<CvFile>('PUT', `/api/cvs/${id}`, b),
+  cvText: (id: string) => req<{ text: string }>(`/api/cvs/${id}/text`),
+  updateCv: (id: string, b: { label?: string; isDefault?: boolean; text?: string; kind?: RoleKind }) => send<CvFile>('PUT', `/api/cvs/${id}`, b),
+  addCoverLetter: (t: Track, b: { name: string; kind: CoverLetter['kind']; file?: File; text?: string }) => {
+    const fd = new FormData();
+    fd.append('name', b.name);
+    fd.append('kind', b.kind);
+    if (b.text) fd.append('text', b.text);
+    if (b.file) fd.append('file', b.file);
+    return req<CoverLetter>(`/api/${t}/cover-letters`, { method: 'POST', body: fd });
+  },
+  updateCoverLetter: (id: string, b: Partial<Pick<CoverLetter, 'name' | 'kind' | 'text'>>) => send<CoverLetter>('PUT', `/api/cover-letters/${id}`, b),
+  deleteCoverLetter: (id: string) => send('DELETE', `/api/cover-letters/${id}`),
+  letterForJob: (t: Track, id: string, b: { jobId?: string; ai?: boolean; company?: string; jobTitle?: string }) =>
+    send<Draft>('POST', `/api/${t}/cover-letters/${id}/for-job`, b),
   deleteCv: (id: string) => send('DELETE', `/api/cvs/${id}`),
 
   sites: (t: Track) => req<Site[]>(`/api/${t}/sites`),
   site: (id: string) => req<Site>(`/api/sites/${id}`),
-  addSite: (t: Track, b: { name: string; url: string; region: Region }) => send<Site>('POST', `/api/${t}/sites`, b),
+  addSite: (t: Track, b: { name: string; url: string; region?: Region; group?: SiteGroup }) => send<Site>('POST', `/api/${t}/sites`, b),
   saveSite: (s: Site) => send<Site>('PUT', `/api/sites/${s.id}`, s),
   deleteSite: (id: string) => send('DELETE', `/api/sites/${id}`),
 
@@ -179,3 +197,19 @@ export const api = {
   testNotify: () => send('POST', '/api/settings/notify/test'),
   saveAiKey: (apiKey: string) => send('PUT', '/api/settings/ai', { apiKey }),
 };
+
+const FRONT = /front[- ]?end|\breact\b|next\.js|\bui\b|web developer|design system|javascript engineer/i;
+const BACK = /back[- ]?end|\bapi\b|golang|\bgo\b (engineer|developer)|node\.js|platform|infrastructure|\bsre\b|devops|data engineer|distributed/i;
+/** Front end, back end or full stack, from a job title (then its tags). Same rule as the server. */
+export function roleKindOf(job: { title: string; tags?: string[] }): RoleKind {
+  const t = job.title;
+  if (/full[- ]?stack/i.test(t)) return 'fullstack';
+  const f = FRONT.test(t), b = BACK.test(t);
+  if (f && !b) return 'frontend';
+  if (b && !f) return 'backend';
+  const tags = (job.tags ?? []).join(' ');
+  if (FRONT.test(tags) && !BACK.test(tags)) return 'frontend';
+  if (BACK.test(tags) && !FRONT.test(tags)) return 'backend';
+  return 'fullstack';
+}
+export const ROLE_LABEL: Record<RoleKind | 'general', string> = { frontend: 'Front-end', backend: 'Back-end', fullstack: 'Full-stack', general: 'Any role' };

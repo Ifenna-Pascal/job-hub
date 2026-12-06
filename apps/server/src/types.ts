@@ -23,6 +23,8 @@ export interface Draft {
   kind: DraftKind;
   question: string;
   jobId: string | null;
+  /** The cover letter it was made from, if any. */
+  templateId?: string | null;
   jobTitle: string;
   company: string;
   text: string;
@@ -31,7 +33,21 @@ export interface Draft {
   updatedAt: string;
   createdBy: string;
 }
-export interface Bank { profile: Profile; customFields: KV[]; answers: Answer[]; drafts: Draft[] }
+/** Which kind of role a CV or cover letter is for (software track). */
+export type RoleKind = 'frontend' | 'backend' | 'fullstack';
+export const ROLE_KINDS: RoleKind[] = ['frontend', 'backend', 'fullstack'];
+
+/** A cover letter you keep as a starting point; each job gets its own editable copy (a Draft). */
+export interface CoverLetter {
+  id: string;
+  name: string;
+  kind: RoleKind | 'general';
+  text: string;
+  fileName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface Bank { profile: Profile; customFields: KV[]; answers: Answer[]; drafts: Draft[]; coverLetters: CoverLetter[] }
 
 export interface CvFile {
   id: string;
@@ -41,6 +57,9 @@ export interface CvFile {
   storedName: string;
   uploadedAt: string;
   isDefault: boolean;
+  /** Software track: which role this CV is for (one each: front end, back end, full stack). */
+  kind?: RoleKind;
+  /** Text read from the file; you can correct it, and AI drafts use it. */
   text?: string;
 }
 
@@ -68,13 +87,17 @@ export interface Site {
   /** X / Twitter handle without @ — often the fastest source of news for a platform. */
   twitter: string;
   updates: SiteUpdate[];
+  /** Software track: what kind of place this is (job board, community…), used to group the Job Sites page. */
+  group?: SiteGroup;
   updatedAt: string;
 }
+
+export type SiteGroup = 'board' | 'community' | 'network' | 'company' | 'nigerian';
 
 export interface SiteUpdate { id: string; date: string; text: string; url: string; by: string }
 export interface Tweet { id: string; text: string; createdAt: string; url: string; likes?: number; reposts?: number }
 
-export type JobSource = 'telegram' | 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'company' | 'remotive' | 'jobicy' | 'himalayas' | 'expertwoka';
+export type JobSource = 'telegram' | 'myremotejobs' | 'remoteok' | 'weworkremotely' | 'company' | 'remotive' | 'jobicy' | 'himalayas' | 'expertwoka' | 'hackernews' | 'arbeitnow';
 
 /** A link found in a Telegram post: what it's called, what it's for, and the address. */
 export interface TelegramLink { label: string; about: string; url: string }
@@ -182,6 +205,8 @@ export interface Sources {
   jobicy: boolean;
   himalayas: boolean;
   expertwoka: boolean;
+  hackernews: boolean;
+  arbeitnow: boolean;
 }
 
 export interface NotifySettings {
@@ -229,6 +254,8 @@ export interface OwnerTask {
 
 export interface DB {
   version: 2;
+  /** One-time data changes already applied (see db.ts backfill). */
+  migrations: string[];
   users: User[];
   sessions: Record<string, { userId: string; createdAt: string }>;
   banks: Record<Track, Bank>;

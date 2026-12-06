@@ -4,7 +4,7 @@ import { ArrowRight, Bell, CalendarClock, Globe, KanbanSquare, Sparkles, UserChe
 import { api, TRACKS, type Overview as OverviewData, type Track } from '../api';
 import { useAuth } from '../auth';
 import { KIND_META, dueInfo, useOwnerTasks } from '../components/OwnerTasks';
-import { PageHeader, STAGE_META, TRACK_META, fmtDate, timeAgo } from '../components/ui';
+import { PageHeader, STAGE_META, TRACK_META, fmtDate, timeAgo, trackPath, PageSkeleton } from '../components/ui';
 
 function greeting() {
   const h = new Date().getHours();
@@ -19,6 +19,7 @@ export default function Overview() {
   const waiting = (tasks ?? []).filter((t) => t.status === 'open');
   const overdue = waiting.filter((t) => dueInfo(t.dueAt).text.startsWith('Overdue')).length;
 
+  if (!data) return <PageSkeleton />;
   return (
     <>
       <PageHeader
@@ -34,13 +35,13 @@ export default function Overview() {
               {user.role === 'owner' ? `${waiting.length} task${waiting.length > 1 ? 's' : ''} only you can do` : `${waiting.length} task${waiting.length > 1 ? 's' : ''} waiting on the owner`}
               {overdue > 0 && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300">{overdue} overdue</span>}
             </h2>
-            <Link to={`/${waiting[0].track}/planner`} className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white">Open <ArrowRight size={14} /></Link>
+            <Link to={`/${trackPath(waiting[0].track)}/planner`} className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white">Open <ArrowRight size={14} /></Link>
           </div>
           <div className="divide-y divide-white/[0.05]">
             {waiting.slice(0, 6).map((t) => {
               const due = dueInfo(t.dueAt);
               return (
-                <Link key={t.id} to={`/${t.track}/planner`} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                <Link key={t.id} to={`/${trackPath(t.track)}/planner`} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                   <span className="flex min-w-0 items-center gap-2"><span className={`chip shrink-0 ${KIND_META[t.kind].cls}`}>{KIND_META[t.kind].label}</span><span className="truncate text-zinc-200">{t.title}</span></span>
                   <span className={`chip shrink-0 ${due.cls}`}>{due.text}</span>
                 </Link>
@@ -55,7 +56,7 @@ export default function Overview() {
           <h2 className="mb-3 flex items-center gap-2 text-[15px] font-semibold text-amber-100"><Bell size={16} className="text-amber-300" /> Follow-ups due</h2>
           <div className="divide-y divide-white/[0.05]">
             {data.followUps.slice(0, 6).map((a) => (
-              <Link key={a.id} to={`/${a.track}/applications`} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+              <Link key={a.id} to={`/${trackPath(a.track)}/applications`} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                 <span className="min-w-0 truncate"><span className={`mr-2 inline-block h-1.5 w-1.5 rounded-full ${TRACK_META[a.track].dot}`} />{a.title} <span className="text-zinc-500">— {a.company}</span></span>
                 <span className="flex shrink-0 items-center gap-1 font-mono text-xs text-amber-300"><CalendarClock size={12} />{fmtDate(a.followUpAt!)}</span>
               </Link>
@@ -99,14 +100,14 @@ function TrackPanel({ track, data }: { track: Track; data: OverviewData | null }
       <div className={`pointer-events-none absolute -top-24 -right-24 h-56 w-56 rounded-full blur-3xl ${track === 'ai' ? 'bg-violet-600/20' : 'bg-cyan-500/15'}`} />
       <div className="relative mb-5 flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-base font-semibold text-white"><span className={`h-2 w-2 rounded-full ${m.dot}`} /> {m.label}</h2>
-        <Link to={`/${track}/scout`} className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white">Open scout <ArrowRight size={14} /></Link>
+        <Link to={`/${trackPath(track)}/scout`} className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white">Open scout <ArrowRight size={14} /></Link>
       </div>
 
       <div className="relative mb-5 grid grid-cols-3 gap-2">
         {[
-          { icon: Sparkles, value: d?.matches, label: 'Matches', sub: d ? `${d.newMatches} new today` : '', to: `/${track}/scout` },
-          { icon: KanbanSquare, value: inFlight, label: 'In progress', sub: d ? `${d.applications.offer} offer${d.applications.offer === 1 ? '' : 's'}` : '', to: `/${track}/applications` },
-          { icon: Globe, value: d?.sites, label: 'Job sites', sub: d ? `${d.activeSites} active` : '', to: `/${track}/sites` },
+          { icon: Sparkles, value: d?.matches, label: 'Matches', sub: d ? `${d.newMatches} new today` : '', to: `/${trackPath(track)}/scout` },
+          { icon: KanbanSquare, value: inFlight, label: 'In progress', sub: d ? `${d.applications.offer} offer${d.applications.offer === 1 ? '' : 's'}` : '', to: `/${trackPath(track)}/applications` },
+          { icon: Globe, value: d?.sites, label: 'Job sites', sub: d ? `${d.activeSites} active` : '', to: `/${trackPath(track)}/sites` },
         ].map(({ icon: Icon, value, label, sub, to }) => (
           <Link key={label} to={to} className="rounded-xl border border-white/[0.06] bg-black/20 p-3 transition hover:border-white/[0.12]">
             <Icon size={15} className={m.text} />

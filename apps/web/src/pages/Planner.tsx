@@ -4,7 +4,7 @@ import { ArrowUpRight, CalendarCheck, Check, Flag, GripVertical, Pencil, Plus, R
 import { api, type Planner as PlannerData, type PlannerTask, type Site, type TaskCategory, type WeekGoal } from '../api';
 import { useAuth } from '../auth';
 import { OwnerTasksPanel } from '../components/OwnerTasks';
-import { PageHeader, SaveBadge, TrackEyebrow, uid, useAutosave, useToast, useTrack } from '../components/ui';
+import { PageHeader, SaveBadge, TrackEyebrow, uid, useAutosave, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
 
 export const CATEGORY_META: Record<TaskCategory, { label: string; cls: string }> = {
   routine: { label: 'Daily', cls: 'bg-white/[0.05] text-zinc-300 ring-white/10' },
@@ -38,6 +38,7 @@ const byDisplay = (a: PlannerTask, b: PlannerTask) => Number(a.done) - Number(b.
 export default function Planner() {
   const track = useTrack();
   const toast = useToast();
+  const confirm = useConfirm();
   const { user } = useAuth();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [sites, setSites] = useState<Site[]>([]);
@@ -70,7 +71,7 @@ export default function Planner() {
     setWeek(weeks.includes(thisWeek) ? thisWeek : weeks[0]);
   }, [plan, weeks, week]);
 
-  if (!plan || !week) return <p className="text-sm text-zinc-500">Loading…</p>;
+  if (!plan || !week) return <PageSkeleton />;
 
   const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(week, i)).filter((d) => d >= range.from && d <= range.to);
   const tasksOn = (d: string) => plan.tasks.filter((t) => t.date === d).sort(byDisplay);
@@ -100,7 +101,7 @@ export default function Planner() {
     });
 
   const reset = async () => {
-    if (!confirm('Replace this whole plan with a fresh starter plan from today to the end of the month? Your edits and ticks will be lost.')) return;
+    if (!(await confirm({ title: 'Start a fresh plan?', message: 'This replaces the whole plan with a new starter plan from today to the end of the month. Your edits and ticks will be lost.', confirmLabel: 'Replace plan', danger: true }))) return;
     const p = await api.resetPlanner(track);
     setPlan({ tasks: p.tasks, goals: p.goals });
     setWeek(null);

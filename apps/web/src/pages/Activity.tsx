@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Activity as ActivityIcon } from 'lucide-react';
 import { api, type Activity } from '../api';
-import { Empty, PageHeader, TRACK_META } from '../components/ui';
+import { Empty, PageHeader, TRACK_META, PageSkeleton } from '../components/ui';
 
 export default function ActivityPage() {
   const [items, setItems] = useState<Activity[] | null>(null);
@@ -16,6 +16,7 @@ export default function ActivityPage() {
     return acc;
   }, {});
 
+  if (!items) return <PageSkeleton />;
   return (
     <>
       <PageHeader

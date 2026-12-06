@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, PenLine, Search, Sparkles, Trash2 } from 'lucide-react';
 import { api, type DraftKind, type SavedDraft, type Track } from '../api';
 import { DraftModal } from './dialogs';
-import { CopyButton, SaveBadge, Section, Tabs, timeAgo, useAutosave, useToast } from './ui';
+import { CopyButton, SaveBadge, Section, Tabs, timeAgo, useAutosave, useToast, useConfirm } from './ui';
 
 const KIND_LABEL: Record<DraftKind, string> = { cover_letter: 'Cover letter', answer: 'Answer', pitch: 'Pitch' };
 
@@ -14,6 +14,7 @@ export function DraftsSection({ track, initial }: { track: Track; initial: Saved
   const [open, setOpen] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const toast = useToast();
+  const confirm = useConfirm();
 
   useEffect(() => setDrafts(initial), [initial]);
   const reload = () => api.bank(track).then((b) => setDrafts(b.drafts));
@@ -24,7 +25,7 @@ export function DraftsSection({ track, initial }: { track: Track; initial: Saved
   }, [drafts, kind, q]);
 
   const remove = async (d: SavedDraft) => {
-    if (!confirm('Delete this draft?')) return;
+    if (!(await confirm({ title: 'Delete this draft?', message: 'It will be removed from your Info Bank. This can’t be undone.', danger: true }))) return;
     await api.deleteDraft(d.id);
     setDrafts((all) => all.filter((x) => x.id !== d.id));
     toast('Draft deleted');

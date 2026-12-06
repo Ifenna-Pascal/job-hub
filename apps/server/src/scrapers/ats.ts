@@ -72,15 +72,24 @@ export async function scrapeCompanyBoard(b: CompanyBoard): Promise<ScrapedJob[]>
 }
 
 const AI_QUERIES = ['ai trainer', 'ai training', 'annotation', 'rlhf', 'llm evaluation'];
+const SOFTWARE_QUERIES = ['frontend engineer', 'backend engineer', 'full stack', 'react', 'golang', 'node.js'];
 
-/** Remotive public API — searched with AI-training terms. */
+/** Add a job to the map; a job found by both AI and software searches belongs to both tracks. */
+function put(out: Map<string, ScrapedJob>, key: string, sj: ScrapedJob) {
+  const prev = out.get(key);
+  if (prev) prev.job.tracks = [...new Set([...prev.job.tracks, ...sj.job.tracks])];
+  else out.set(key, sj);
+}
+
+/** Remotive public API — AI-training searches, plus the software-development category for Software Jobs. */
 export async function scrapeRemotive(): Promise<ScrapedJob[]> {
   const out = new Map<string, ScrapedJob>();
-  for (const q of AI_QUERIES) {
-    const data = JSON.parse(await fetchText(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(q)}&limit=50`, 30000));
+  const queries: [string, Track][] = [...AI_QUERIES.map((q) => [`search=${encodeURIComponent(q)}`, 'ai'] as [string, Track]), ['category=software-dev', 'frontend']];
+  for (const [q, t] of queries) {
+    const data = JSON.parse(await fetchText(`https://remotive.com/api/remote-jobs?${q}&limit=100`, 30000));
     for (const j of data.jobs ?? []) {
-      out.set(String(j.id), make({
-        id: `rmt-${j.id}`, source: 'remotive', tracks: ['ai'], platform: clean(j.company_name ?? ''), title: j.title, url: j.url,
+      put(out, String(j.id), make({
+        id: `rmt-${j.id}`, source: 'remotive', tracks: [t], platform: clean(j.company_name ?? ''), title: j.title, url: j.url,
         location: j.candidate_required_location, type: j.job_type, category: j.category, pay: j.salary ?? '',
         html: j.description ?? '', postedAt: j.publication_date, tags: (j.tags ?? []).slice(0, 8),
       }));
@@ -97,15 +106,16 @@ function range(min?: number, max?: number): string {
   return hi < 1000 ? `$${lo}–${hi}/hr` : `$${Math.round(lo / 1000)}k–${Math.round(hi / 1000)}k/yr`;
 }
 
-/** Jobicy public API — AI / data-science tags. */
+/** Jobicy public API — AI / data-science tags, plus the developer industry for Software Jobs. */
 export async function scrapeJobicy(): Promise<ScrapedJob[]> {
   const out = new Map<string, ScrapedJob>();
-  for (const tag of ['ai', 'llm', 'data-annotation']) {
-    const data = JSON.parse(await fetchText(`https://jobicy.com/api/v2/remote-jobs?count=50&tag=${tag}`, 30000));
+  const queries: [string, Track][] = [['tag=ai', 'ai'], ['tag=llm', 'ai'], ['tag=data-annotation', 'ai'], ['industry=dev', 'frontend']];
+  for (const [q, t] of queries) {
+    const data = JSON.parse(await fetchText(`https://jobicy.com/api/v2/remote-jobs?count=50&${q}`, 30000));
     for (const j of data.jobs ?? []) {
       const pay = range(j.annualSalaryMin, j.annualSalaryMax);
-      out.set(String(j.id), make({
-        id: `jcy-${j.id}`, source: 'jobicy', tracks: ['ai'], platform: clean(j.companyName ?? ''), title: j.jobTitle, url: j.url,
+      put(out, String(j.id), make({
+        id: `jcy-${j.id}`, source: 'jobicy', tracks: [t], platform: clean(j.companyName ?? ''), title: j.jobTitle, url: j.url,
         location: j.jobGeo, type: Array.isArray(j.jobType) ? j.jobType.join(', ') : j.jobType, category: Array.isArray(j.jobIndustry) ? j.jobIndustry[0] : j.jobIndustry,
         pay, html: j.jobDescription ?? j.jobExcerpt ?? '', postedAt: j.pubDate,
       }));
@@ -114,17 +124,18 @@ export async function scrapeJobicy(): Promise<ScrapedJob[]> {
   return [...out.values()];
 }
 
-/** Himalayas public search API — AI-training terms. */
+/** Himalayas public search API — AI-training terms, plus software searches for Software Jobs. */
 export async function scrapeHimalayas(): Promise<ScrapedJob[]> {
   const out = new Map<string, ScrapedJob>();
-  for (const q of AI_QUERIES) {
+  const queries: [string, Track][] = [...AI_QUERIES.map((q) => [q, 'ai'] as [string, Track]), ...SOFTWARE_QUERIES.map((q) => [q, 'frontend'] as [string, Track])];
+  for (const [q, t] of queries) {
     const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(q)}`, 30000));
     for (const j of data.jobs ?? []) {
       const url = j.applicationLink ?? j.guid;
       if (!url) continue;
       const pay = range(j.minSalary, j.maxSalary);
-      out.set(url, make({
-        id: `hml-${String(j.guid ?? url).split('/').filter(Boolean).pop()}`, source: 'himalayas', tracks: ['ai'], platform: clean(j.companyName ?? ''),
+      put(out, url, make({
+        id: `hml-${String(j.guid ?? url).split('/').filter(Boolean).pop()}`, source: 'himalayas', tracks: [t], platform: clean(j.companyName ?? ''),
         title: j.title, url, location: (j.locationRestrictions ?? []).join(', ') || 'Remote', type: j.employmentType,
         pay, html: j.description ?? j.excerpt ?? '', postedAt: typeof j.pubDate === 'number' ? j.pubDate * 1000 : j.pubDate,
         tags: (j.categories ?? []).slice(0, 8),

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Wallet } from 'lucide-react';
 import { api, type Site } from '../api';
-import { Empty, PageHeader, Tabs, TrackEyebrow, fmtDate, money, useTrack } from '../components/ui';
+import { Empty, PageHeader, Tabs, TrackEyebrow, fmtDate, money, useTrack, trackPath, PageSkeleton } from '../components/ui';
 
 type Cur = 'USD' | 'NGN';
 
@@ -94,6 +94,7 @@ export default function Earnings() {
     .filter((x) => x.sum > 0)
     .sort((a, b) => b.sum - a.sum);
 
+  if (!sites) return <PageSkeleton />;
   return (
     <>
       <PageHeader
@@ -104,7 +105,7 @@ export default function Earnings() {
       />
 
       {sites && !entries.length ? (
-        <Empty icon={<Wallet size={22} />} title="No earnings logged yet">Open a site in <Link className="text-zinc-300 underline underline-offset-4" to={`/${track}/sites`}>Job Sites</Link> → Earnings tab to log pay and payouts.</Empty>
+        <Empty icon={<Wallet size={22} />} title="No earnings logged yet">Open a site in <Link className="text-zinc-300 underline underline-offset-4" to={`/${trackPath(track)}/sites`}>Job Sites</Link> → Earnings tab to log pay and payouts.</Empty>
       ) : (
         <>
           <div className="mb-5 grid gap-3 sm:grid-cols-3">
@@ -133,7 +134,7 @@ export default function Earnings() {
                 <tbody className="divide-y divide-white/[0.05]">
                   {perSite.map(({ s, sum, n }) => (
                     <tr key={s.id}>
-                      <td className="py-2.5"><Link to={`/${track}/sites/${s.id}`} className="text-zinc-200 hover:text-white">{s.name}</Link></td>
+                      <td className="py-2.5"><Link to={`/${trackPath(track)}/sites/${s.id}`} className="text-zinc-200 hover:text-white">{s.name}</Link></td>
                       <td className="py-2.5 text-right text-xs text-zinc-500">{n} entr{n === 1 ? 'y' : 'ies'}</td>
                       <td className="py-2.5 text-right font-mono text-emerald-300">{money(sum, cur)}</td>
                     </tr>

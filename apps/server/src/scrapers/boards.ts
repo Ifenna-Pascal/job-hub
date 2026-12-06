@@ -12,7 +12,7 @@ const usd = (n: number) => `$${Math.round(n / 1000)}k`;
 export async function scrapeRemoteOk(): Promise<ScrapedJob[]> {
   const out: ScrapedJob[] = [];
   const seen = new Set<string>();
-  for (const tag of ['front-end', 'react', 'javascript']) {
+  for (const tag of ['front-end', 'react', 'javascript', 'backend', 'golang', 'full-stack']) {
     const data = JSON.parse(await fetchText(`https://remoteok.com/api?tag=${tag}`)) as Record<string, unknown>[];
     for (const r of data.slice(1)) {
       const id = String(r.id ?? '');
@@ -47,9 +47,9 @@ export async function scrapeRemoteOk(): Promise<ScrapedJob[]> {
   return out;
 }
 
-/** We Work Remotely RSS — front-end and full-stack categories. */
+/** We Work Remotely RSS — front-end, back-end and full-stack categories. */
 export async function scrapeWeWorkRemotely(): Promise<ScrapedJob[]> {
-  const feeds = ['remote-front-end-programming-jobs', 'remote-full-stack-programming-jobs'];
+  const feeds = ['remote-front-end-programming-jobs', 'remote-back-end-programming-jobs', 'remote-full-stack-programming-jobs'];
   const out: ScrapedJob[] = [];
   for (const feed of feeds) {
     const $ = cheerio.load(await fetchText(`https://weworkremotely.com/categories/${feed}.rss`, 40000), { xml: true });

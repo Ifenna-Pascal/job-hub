@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams } from 'react-router-dom';
-import { Check, Copy, ExternalLink, Loader2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, ExternalLink, HelpCircle, Loader2, X } from 'lucide-react';
 import type { SiteStatus, Stage, Track } from '../api';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -10,12 +10,15 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export const TRACK_META: Record<Track, { label: string; short: string; dot: string; text: string; soft: string }> = {
   ai: { label: 'AI Jobs', short: 'AI', dot: 'bg-violet-400', text: 'text-violet-300', soft: 'bg-violet-500/10 ring-violet-400/20 text-violet-200' },
-  frontend: { label: 'Front-end Jobs', short: 'Front-end', dot: 'bg-cyan-400', text: 'text-cyan-300', soft: 'bg-cyan-500/10 ring-cyan-400/20 text-cyan-200' },
+  frontend: { label: 'Software Jobs', short: 'Software', dot: 'bg-cyan-400', text: 'text-cyan-300', soft: 'bg-cyan-500/10 ring-cyan-400/20 text-cyan-200' },
 };
+
+/** The track's URL segment: the software track lives at /software (its id stays "frontend" so saved data keeps working). */
+export const trackPath = (t: Track) => (t === 'frontend' ? 'software' : t);
 
 export function useTrack(): Track {
   const { track } = useParams();
-  return track === 'frontend' ? 'frontend' : 'ai';
+  return track === 'software' || track === 'frontend' ? 'frontend' : 'ai';
 }
 
 /* ---------- Toasts ---------- */
@@ -43,6 +46,105 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
       </div>
     </ToastCtx.Provider>
+  );
+}
+
+/* ---------- Confirm dialog ---------- */
+
+export interface ConfirmOptions { title: string; message?: ReactNode; confirmLabel?: string; cancelLabel?: string; danger?: boolean }
+type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
+const ConfirmCtx = createContext<(o: ConfirmOptions) => Promise<boolean>>(async () => false);
+/** `if (await confirm({ title: 'Delete this?', danger: true })) …` — a styled dialog instead of window.confirm. */
+export const useConfirm = () => useContext(ConfirmCtx);
+
+export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const [pending, setPending] = useState<Pending | null>(null);
+  const ask = useCallback((o: ConfirmOptions) => new Promise<boolean>((resolve) => setPending({ ...o, resolve })), []);
+  const close = (ok: boolean) => { pending?.resolve(ok); setPending(null); };
+  return (
+    <ConfirmCtx.Provider value={ask}>
+      {children}
+      {pending && <ConfirmDialog {...pending} onClose={close} />}
+    </ConfirmCtx.Provider>
+  );
+}
+
+function ConfirmDialog({ title, message, confirmLabel, cancelLabel, danger, onClose }: ConfirmOptions & { onClose: (ok: boolean) => void }) {
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    okRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(false); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+  return (
+    <Overlay>
+      <div className="animate-fade-in fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onMouseDown={() => onClose(false)}>
+        <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" className="animate-pop w-full max-w-sm rounded-2xl border border-white/10 bg-panel p-6 text-center shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+          <div className={`mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full ring-1 ${danger ? 'bg-rose-500/10 text-rose-300 ring-rose-400/20' : 'bg-violet-500/10 text-violet-300 ring-violet-400/20'}`}>
+            {danger ? <AlertTriangle size={22} /> : <HelpCircle size={22} />}
+          </div>
+          <h2 id="confirm-title" className="text-base font-semibold text-white">{title}</h2>
+          {message && <div className="mt-2 text-sm leading-relaxed text-zinc-400">{message}</div>}
+          <div className="mt-6 grid grid-cols-2 gap-2">
+            <button className="btn-outline" onClick={() => onClose(false)}>{cancelLabel ?? 'Cancel'}</button>
+            <button
+              ref={okRef}
+              className={danger ? "btn bg-rose-500 text-white hover:bg-rose-400" : "btn-primary"}
+              onClick={() => onClose(true)}
+            >
+              {confirmLabel ?? (danger ? 'Delete' : 'Confirm')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+/* ---------- Loading ---------- */
+
+/** The app's loader: a soft orbit spinner with an optional line of text. */
+export function Spinner({ size = 28 }: { size?: number }) {
+  return (
+    <span className="relative inline-block" style={{ width: size, height: size }} aria-hidden>
+      <span className="absolute inset-0 rounded-full border-2 border-white/[0.07]" />
+      <span className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-violet-400 border-r-cyan-400/70" style={{ animationDuration: '0.8s' }} />
+    </span>
+  );
+}
+
+export function Loader({ label = 'Loading', className = '' }: { label?: string; className?: string }) {
+  return (
+    <div role="status" aria-live="polite" className={`animate-fade-in flex min-h-[40vh] flex-col items-center justify-center gap-4 ${className}`}>
+      <Spinner size={34} />
+      <p className="text-sm text-zinc-500">{label}<span className="loading-dots" /></p>
+    </div>
+  );
+}
+
+/** Placeholder blocks shaped like the content that is on its way. */
+export function Skeleton({ className = '' }: { className?: string }) {
+  return <div className={`skeleton rounded-lg ${className}`} />;
+}
+
+export function PageSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div role="status" aria-label="Loading" className="animate-fade-in space-y-6">
+      <div className="space-y-3">
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-4 w-96 max-w-full" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
+      </div>
+      <div className="space-y-3">
+        {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-16 rounded-2xl" />)}
+      </div>
+    </div>
   );
 }
 

@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { TRACKS, type Track } from './api';
 import { useAuth } from './auth';
-import { TRACK_META } from './components/ui';
+import { TRACK_META, trackPath } from './components/ui';
 import Overview from './pages/Overview';
 import InfoBank from './pages/InfoBank';
 import Sites from './pages/Sites';
@@ -80,7 +80,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             </p>
             <div className="flex flex-col gap-0.5">
               {TRACK_NAV.map(({ path, label, icon: Icon }) => (
-                <NavLink key={path} to={`/${t}/${path}`} className={linkCls} onClick={onNavigate}>
+                <NavLink key={path} to={`/${trackPath(t)}/${path}`} className={linkCls} onClick={onNavigate}>
                   <Icon size={17} /> {label}
                 </NavLink>
               ))}

@@ -1,16 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Globe, Lightbulb, Link2, Plus, Search, Wallet } from 'lucide-react';
-import { api, type Region, type Site, type SiteStatus } from '../api';
-import { Empty, Favicon, Field, Modal, PageHeader, STATUS_META, StatusPill, Tabs, TrackEyebrow, useTrack } from '../components/ui';
+import { api, type Region, type Site, type SiteGroup, type SiteStatus } from '../api';
+import { Empty, Favicon, Field, Modal, PageHeader, STATUS_META, StatusPill, Tabs, TrackEyebrow, useTrack, trackPath, PageSkeleton } from '../components/ui';
 
 const REGION_LABEL: Record<Region, string> = { nigerian: '🇳🇬 Nigerian', global: '🌍 Non-Nigerian' };
+/** Software Jobs sites are grouped by kind instead of by region. */
+const GROUP_LABEL: Record<SiteGroup, string> = { board: 'Job boards', community: 'Communities', network: 'Talent networks', company: 'Companies', nigerian: '🇳🇬 Nigerian' };
+const GROUPS: SiteGroup[] = ['board', 'community', 'network', 'company', 'nigerian'];
+const groupOf = (s: Site): SiteGroup => s.group ?? (s.region === 'nigerian' ? 'nigerian' : 'board');
 
 export default function Sites() {
   const track = useTrack();
   const navigate = useNavigate();
   const [sites, setSites] = useState<Site[] | null>(null);
   const [region, setRegion] = useState<Region>('nigerian');
+  const [group, setGroup] = useState<SiteGroup>('board');
+  const software = track === 'frontend';
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<SiteStatus | 'all'>('all');
   const [adding, setAdding] = useState(false);
@@ -22,13 +28,14 @@ export default function Sites() {
   const add = async () => {
     if (!name.trim()) return;
     const u = url.trim() && !/^https?:\/\//.test(url.trim()) ? `https://${url.trim()}` : url.trim();
-    const site = await api.addSite(track, { name: name.trim(), url: u, region });
-    navigate(`/${track}/sites/${site.id}`);
+    const site = await api.addSite(track, software ? { name: name.trim(), url: u, group } : { name: name.trim(), url: u, region });
+    navigate(`/${trackPath(track)}/sites/${site.id}`);
   };
 
-  const inRegion = (sites ?? []).filter((s) => s.region === region);
+  const inRegion = (sites ?? []).filter((s) => (software ? groupOf(s) === group : s.region === region));
   const list = inRegion.filter((s) => (status === 'all' || s.status === status) && s.name.toLowerCase().includes(q.toLowerCase()));
 
+  if (!sites) return <PageSkeleton />;
   return (
     <>
       <PageHeader
@@ -39,11 +46,19 @@ export default function Sites() {
       />
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <Tabs
-          value={region}
-          onChange={setRegion}
-          items={(['nigerian', 'global'] as Region[]).map((r) => ({ id: r, label: REGION_LABEL[r], count: sites?.filter((s) => s.region === r).length }))}
-        />
+        {software ? (
+          <Tabs
+            value={group}
+            onChange={setGroup}
+            items={GROUPS.filter((g) => g !== 'company' || sites.some((s) => groupOf(s) === g)).map((g) => ({ id: g, label: GROUP_LABEL[g], count: sites.filter((s) => groupOf(s) === g).length }))}
+          />
+        ) : (
+          <Tabs
+            value={region}
+            onChange={setRegion}
+            items={(['nigerian', 'global'] as Region[]).map((r) => ({ id: r, label: REGION_LABEL[r], count: sites?.filter((s) => s.region === r).length }))}
+          />
+        )}
         <div className="relative w-full sm:w-64">
           <Search size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-500" />
           <input className="input pl-9" placeholder="Search sites" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -70,7 +85,7 @@ export default function Sites() {
           {list.map((s, i) => {
             const usd = s.earnings.filter((e) => e.currency === 'USD').reduce((a, e) => a + e.amount, 0);
             return (
-              <Link key={s.id} to={`/${track}/sites/${s.id}`} style={{ animationDelay: `${i * 25}ms` }} className="card card-hover animate-rise group flex flex-col p-4">
+              <Link key={s.id} to={`/${trackPath(track)}/sites/${s.id}`} style={{ animationDelay: `${i * 25}ms` }} className="card card-hover animate-rise group flex flex-col p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <Favicon url={s.url} name={s.name} />

@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PLAN_VERSION, emptyPlanner, starterPlan, upgradeAiPlan } from './planner.js';
+import { PLAN_VERSION, SOFTWARE_PLAN_VERSION, emptyPlanner, starterPlan, upgradeAiPlan, upgradeSoftwarePlan } from './planner.js';
 import { pgDeleteFile, pgFiles, pgGet, pgInit, pgPutFile, pgSet, usePg } from './pgstore.js';
-import { GLOBAL_AI_SITES, NIGERIAN_AI_SITES, TELEGRAM_CHANNELS, TWITTER_HANDLES, defaultSources, makeSite, seed, uid } from './seed.js';
-import { TRACKS, type Application, type DB, type Site } from './types.js';
+import {
+  GLOBAL_AI_SITES, NIGERIAN_AI_SITES, OLD_FRONTEND_FILTER, OLD_FRONTEND_PROFILE, SOFTWARE_AVAILABILITY, SOFTWARE_COMPANY_BOARDS, SOFTWARE_FILTER,
+  SOFTWARE_HEADLINE, SOFTWARE_NOTES, SOFTWARE_SITES, TELEGRAM_CHANNELS, TWITTER_HANDLES, defaultSources, makeSite, makeSoftwareSite, seed, uid,
+} from './seed.js';
+import { TRACKS, type Application, type DB, type Site, type SiteGroup } from './types.js';
 
 /**
  * Local: apps/server/data. DATA_DIR can point at a persistent disk. If that folder can't be
@@ -36,6 +39,7 @@ function migrateV1(old: any): DB {
     customFields: old.customFields ?? next.banks.ai.customFields,
     answers: old.answers ?? next.banks.ai.answers,
     drafts: [],
+    coverLetters: [],
   };
   if (old.cv) {
     next.cvs.push(
@@ -112,15 +116,39 @@ function backfill(d: DB): DB {
     s.twitter ??= TWITTER_HANDLES[s.name.toLowerCase()] ?? '';
     s.updates ??= [];
   }
-  for (const t of TRACKS) d.banks[t].drafts ??= [];
+  for (const t of TRACKS) { d.banks[t].drafts ??= []; d.banks[t].coverLetters ??= []; }
   d.planners ??= { ai: emptyPlanner(), frontend: emptyPlanner() };
   d.ownerTasks ??= [];
   d.ownerReminderDay ??= '';
+  d.migrations ??= [];
+  if (!d.migrations.includes('software-track-v1')) { toSoftwareTrack(d); d.migrations.push('software-track-v1'); }
   // First time only: give each track its starter plan (later edits are never overwritten).
   for (const t of TRACKS) if (!d.planners[t]?.createdAt) d.planners[t] = starterPlan(t, d.sites);
   // The AI starter plan changed: rebuild it once from today, keeping earlier days as they were.
   if ((d.planners.ai.version ?? 1) < PLAN_VERSION) d.planners.ai = upgradeAiPlan(d.planners.ai, d.sites);
+  if ((d.planners.frontend.version ?? 0) < SOFTWARE_PLAN_VERSION) d.planners.frontend = upgradeSoftwarePlan(d.planners.frontend, d.sites);
   return d;
+}
+
+/**
+ * Front-end Jobs became Software Jobs (front end, back end, full stack). Runs once. Your own edits win:
+ * match rules and profile text change only if they are still the old defaults.
+ */
+function toSoftwareTrack(d: DB) {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const groupOf: Record<string, SiteGroup> = { wellfound: 'board', linkedinjobs: 'board', remoteok: 'board', weworkremotely: 'board', arcdev: 'network', toptal: 'network', braintrust: 'network' };
+  for (const s of d.sites.filter((x) => x.track === 'frontend')) s.group ??= s.region === 'nigerian' ? 'nigerian' : groupOf[norm(s.name)] ?? 'board';
+  for (const entry of SOFTWARE_SITES) {
+    if (!d.sites.some((s) => s.track === 'frontend' && norm(s.name) === norm(entry[1]))) d.sites.push(makeSoftwareSite(entry));
+  }
+  if (JSON.stringify(d.filters.frontend) === JSON.stringify(OLD_FRONTEND_FILTER)) d.filters.frontend = SOFTWARE_FILTER;
+  const p = d.banks.frontend.profile;
+  if (p.headline === OLD_FRONTEND_PROFILE.headline) p.headline = SOFTWARE_HEADLINE;
+  if (p.availability === OLD_FRONTEND_PROFILE.availability) p.availability = SOFTWARE_AVAILABILITY;
+  if (p.assistantNotes === OLD_FRONTEND_PROFILE.assistantNotes) p.assistantNotes = SOFTWARE_NOTES;
+  for (const [name, ats, slug] of SOFTWARE_COMPANY_BOARDS) {
+    if (!d.sources.companyBoards.some((b) => b.ats === ats && b.slug === slug)) d.sources.companyBoards.push({ id: uid(), name, ats, slug, track: 'frontend', enabled: true });
+  }
 }
 
 /** Scraped data is large and changes only on scrapes, so Postgres stores it apart from your own data. */

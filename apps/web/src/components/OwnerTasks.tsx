@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { BellRing, Check, ChevronDown, ExternalLink, Plus, RotateCcw, Search, Trash2, UserCheck } from 'lucide-react';
 import { api, type Application, type OwnerTask, type OwnerTaskKind, type Site, type Track } from '../api';
 import { useAuth } from '../auth';
-import { Field, SidePanel, timeAgo, useToast } from './ui';
+import { Field, SidePanel, timeAgo, useToast, trackPath, useConfirm } from './ui';
 
 /**
  * Tasks only the owner can do — AI interviews, assessments, interviews, ID checks.
@@ -161,6 +161,7 @@ function OwnerTaskRow({ task, application, site, onChanged, onRemoved }: {
 }) {
   const { user } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const owner = user.role === 'owner';
   const [mode, setMode] = useState<'idle' | 'followup' | 'done' | 'edit'>('idle');
   const [text, setText] = useState('');
@@ -185,7 +186,7 @@ function OwnerTaskRow({ task, application, site, onChanged, onRemoved }: {
     } catch (e) { toast((e as Error).message, 'err'); }
   };
   const remove = async () => {
-    if (!confirm('Delete this task?')) return;
+    if (!(await confirm({ title: 'Delete this task?', message: `“${task.title}” will be removed for everyone.`, danger: true }))) return;
     await api.deleteOwnerTask(task.id);
     onRemoved();
   };
@@ -201,7 +202,7 @@ function OwnerTaskRow({ task, application, site, onChanged, onRemoved }: {
             {!done && task.followUps.length > 0 && <span className="chip bg-white/[0.04] text-zinc-400 ring-white/10"><BellRing size={11} /> Followed up {task.followUps.length}×</span>}
           </div>
           <p className={`mt-1.5 text-sm font-medium ${done ? 'text-zinc-500 line-through' : 'text-white'}`}>{task.title}</p>
-          {application && <p className="text-xs text-zinc-400">for <Link to={`/${task.track}/applications`} className="hover:text-white">{application.title}{application.company && ` — ${application.company}`}</Link></p>}
+          {application && <p className="text-xs text-zinc-400">for <Link to={`/${trackPath(task.track)}/applications`} className="hover:text-white">{application.title}{application.company && ` — ${application.company}`}</Link></p>}
           {task.notes && !done && <p className="mt-1 text-xs whitespace-pre-wrap text-zinc-400">{task.notes}</p>}
           {done && task.outcome && <p className="mt-1 text-xs text-zinc-400">Outcome: {task.outcome}</p>}
           <p className="mt-1 text-[11px] text-zinc-500">

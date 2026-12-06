@@ -1,25 +1,35 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
+import mammoth from 'mammoth';
 import { extractText } from 'unpdf';
 import { db, save, UPLOAD_DIR } from './db.js';
+import { cvForJob } from './roles.js';
 import type { CvFile, Job, JobDetails, Track } from './types.js';
 
 export type DraftKind = 'cover_letter' | 'answer' | 'pitch';
 
+/** Plain text of a PDF, Word (.docx) or text file; '' when it can't be read. */
+export async function fileText(file: string): Promise<string> {
+  if (!fs.existsSync(file)) return '';
+  try {
+    if (/\.pdf$/i.test(file)) {
+      const { text } = await extractText(new Uint8Array(fs.readFileSync(file)), { mergePages: true as const });
+      return tidy(String(text));
+    }
+    if (/\.docx$/i.test(file)) return tidy((await mammoth.extractRawText({ path: file })).value);
+    if (/\.(txt|md)$/i.test(file)) return tidy(fs.readFileSync(file, 'utf8'));
+  } catch { /* unreadable */ }
+  return '';
+}
+const tidy = (t: string) => t.replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+
 export async function cvText(cv: CvFile | undefined): Promise<string> {
   if (!cv) return '';
   if (cv.text) return cv.text;
-  const file = path.join(UPLOAD_DIR, cv.storedName);
-  if (!fs.existsSync(file) || !/\.pdf$/i.test(cv.storedName)) return '';
-  try {
-    const { text } = await extractText(new Uint8Array(fs.readFileSync(file)), { mergePages: true as const });
-    cv.text = String(text).trim();
-    save();
-    return cv.text;
-  } catch {
-    return '';
-  }
+  const text = await fileText(path.join(UPLOAD_DIR, cv.storedName));
+  if (text) { cv.text = text; save(); }
+  return text;
 }
 
 function jobText(job: Job | undefined, details: JobDetails | undefined) {
@@ -41,9 +51,9 @@ const TASK: Record<DraftKind, string> = {
 };
 
 /** Draft with Claude when credentials are available; otherwise a template from the info bank. */
-export async function draft(opts: { track: Track; kind: DraftKind; job?: Job; question?: string; cvId?: string }) {
+export async function draft(opts: { track: Track; kind: DraftKind; job?: Job; question?: string; cvId?: string; letter?: string }) {
   const bank = db.banks[opts.track];
-  const cv = db.cvs.find((c) => c.id === opts.cvId) ?? db.cvs.find((c) => c.track === opts.track && c.isDefault);
+  const cv = db.cvs.find((c) => c.id === opts.cvId) ?? cvForJob(opts.track, opts.job);
   const details = opts.job ? db.jobDetails[opts.job.id] : undefined;
   const p = bank.profile;
 
@@ -52,9 +62,13 @@ export async function draft(opts: { track: Track; kind: DraftKind; job?: Job; qu
     `<cv>\n${await cvText(cv)}\n</cv>`,
     bank.answers.length ? `<approved_answers>\n${bank.answers.map((a) => `Q: ${a.question}\nA: ${a.answer}`).join('\n\n')}\n</approved_answers>` : '',
     opts.job ? `<job>\n${jobText(opts.job, details)}\n</job>` : '',
+    opts.letter ? `<my_cover_letter>\n${opts.letter}\n</my_cover_letter>` : '',
   ].filter(Boolean).join('\n\n');
 
-  const prompt = `${context}\n\n${TASK[opts.kind]}${opts.question ? `\n\nQuestion: ${opts.question}` : ''}\n\nReturn only the text to paste — no preamble.`;
+  const task = opts.letter
+    ? 'Adapt the candidate\'s own cover letter above to this job. Keep their voice, structure and length; keep every fact as written; change only what makes it fit this company and role (names, the opening, which achievements lead). No placeholders.'
+    : TASK[opts.kind];
+  const prompt = `${context}\n\n${task}${opts.question ? `\n\nQuestion: ${opts.question}` : ''}\n\nReturn only the text to paste — no preamble.`;
 
   try {
     const client = new Anthropic(db.ai.apiKey ? { apiKey: db.ai.apiKey } : {});
@@ -73,7 +87,7 @@ export async function draft(opts: { track: Track; kind: DraftKind; job?: Job; qu
     if (!text) throw new Error('Empty response');
     return { text, ai: true as const };
   } catch (e) {
-    return { text: template(opts.kind, opts.track, opts.job, opts.question), ai: false as const, error: aiError(e) };
+    return { text: opts.letter ?? template(opts.kind, opts.track, opts.job, opts.question), ai: false as const, error: aiError(e) };
   }
 }
 
@@ -92,7 +106,7 @@ function template(kind: DraftKind, track: Track, job?: Job, question?: string) {
   const ai = track === 'ai';
   const fit = ai
     ? 'I currently review and grade model-generated code (TypeScript, JavaScript, Go) on Claude training projects, write coding prompts with reference solutions, and rank model responses with written rationales — on top of 5+ years shipping production payment and commerce systems.'
-    : 'I have 5+ years shipping production React and Next.js apps in TypeScript, including a payment gateway that grew transaction volume 2.3× and offline-capable PWAs that grew mobile users 1.5×.';
+    : 'I have 5+ years shipping production software in TypeScript, React, Next.js, Node.js and Go, including a payment gateway that grew transaction volume 2.3× and offline-capable PWAs that grew mobile users 1.5×.';
   if (kind === 'pitch') return `${p.headline}. ${fit}`;
   if (kind === 'answer') {
     const saved = db.banks[track].answers.find((a) => question && a.question.toLowerCase().includes(question.toLowerCase().slice(0, 20)));

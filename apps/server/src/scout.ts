@@ -5,6 +5,7 @@ import { scrapeRemoteOk, scrapeWeWorkRemotely, type ScrapedJob } from './scraper
 import { scrapeCompanyBoard, scrapeHimalayas, scrapeJobicy, scrapeRemotive } from './scrapers/ats.js';
 import { scrapeMyRemoteJobs } from './scrapers/myremotejobs.js';
 import { scrapeExpertWoka } from './scrapers/expertwoka.js';
+import { scrapeArbeitnow, scrapeHackerNews } from './scrapers/hackernews.js';
 import { isAggregator, scrapeTelegram } from './scrapers/telegram.js';
 import { TRACKS, type Job, type TelegramPost, type Track } from './types.js';
 
@@ -55,6 +56,8 @@ function plannedSources(): { label: string; run: () => Promise<ScrapedJob[]> }[]
     ...(s.jobicy ? [{ label: 'Jobicy', run: scrapeJobicy }] : []),
     ...(s.himalayas ? [{ label: 'Himalayas', run: scrapeHimalayas }] : []),
     ...(s.expertwoka ? [{ label: 'ExpertWoka', run: scrapeExpertWoka }] : []),
+    ...(s.hackernews ? [{ label: 'Hacker News: Who is hiring?', run: scrapeHackerNews }] : []),
+    ...(s.arbeitnow ? [{ label: 'Arbeitnow', run: scrapeArbeitnow }] : []),
     ...s.companyBoards.filter((b) => b.enabled && b.slug).map((b) => ({ label: `${b.name} careers`, run: () => scrapeCompanyBoard(b) })),
   ];
 }

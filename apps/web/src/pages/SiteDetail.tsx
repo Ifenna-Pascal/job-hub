@@ -3,13 +3,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, AtSign, ClipboardCheck, ExternalLink, Heart, Lightbulb, Link2, Loader2, NotebookPen, Pin, Plus, RefreshCw, Repeat2, Search, Trash2, Wallet } from 'lucide-react';
 import { api, type Assessment, type Earning, type Region, type Site, type SiteStatus, type TweetsResponse } from '../api';
 import { useAuth } from '../auth';
-import { CopyButton, Favicon, Field, OpenLink, SaveBadge, Section, STATUS_META, Tabs, fmtDate, money, timeAgo, today, uid, useAutosave, useTrack } from '../components/ui';
+import { CopyButton, Favicon, Field, OpenLink, SaveBadge, Section, STATUS_META, Tabs, fmtDate, money, timeAgo, today, uid, useAutosave, useTrack, trackPath, PageSkeleton, Skeleton, useConfirm } from '../components/ui';
 
 type Tab = 'info' | 'updates' | 'earnings' | 'assessments';
 
 export default function SiteDetail() {
   const { id } = useParams();
   const track = useTrack();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const { user } = useAuth();
   const [site, setSite] = useState<Site | null>(null);
@@ -18,18 +19,18 @@ export default function SiteDetail() {
   useEffect(() => { api.site(id!).then(setSite); }, [id]);
   const status = useAutosave(site, api.saveSite);
 
-  if (!site) return <p className="text-sm text-zinc-500">Loading…</p>;
+  if (!site) return <PageSkeleton />;
   const update = (patch: Partial<Site>) => setSite({ ...site, ...patch });
 
   const remove = async () => {
-    if (!confirm(`Delete ${site.name} and everything stored for it?`)) return;
+    if (!(await confirm({ title: `Delete ${site.name}?`, message: 'Its notes, links, earnings and assessments go with it. This can’t be undone.', danger: true }))) return;
     await api.deleteSite(site.id);
-    navigate(`/${track}/sites`);
+    navigate(`/${trackPath(track)}/sites`);
   };
 
   return (
     <>
-      <Link to={`/${track}/sites`} className="mb-5 inline-flex items-center gap-1.5 text-sm text-zinc-500 transition hover:text-zinc-200">
+      <Link to={`/${trackPath(track)}/sites`} className="mb-5 inline-flex items-center gap-1.5 text-sm text-zinc-500 transition hover:text-zinc-200">
         <ArrowLeft size={15} /> All sites
       </Link>
 
@@ -304,7 +305,7 @@ function UpdatesTab({ site, update }: { site: Site; update: (p: Partial<Site>) =
           {!handle ? (
             <p className="text-sm text-zinc-500">Add the platform’s X handle above to follow its posts.</p>
           ) : !feed ? (
-            <p className="flex items-center gap-2 text-sm text-zinc-500"><Loader2 size={14} className="animate-spin" /> Loading…</p>
+            <div className="space-y-2"><Skeleton className="h-14 rounded-xl" /><Skeleton className="h-14 rounded-xl" /></div>
           ) : feed.needsToken ? (
             <div className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-zinc-400">
               Posts can be pulled in here automatically once an X API token is added in <Link to="/settings" className="text-zinc-200 underline underline-offset-4">Settings → X updates</Link>. Until then, use <a className="text-zinc-200 underline underline-offset-4" href={xSearch(`from:${handle}`)} target="_blank" rel="noreferrer">Latest posts</a> and pin anything important on the right.

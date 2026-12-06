@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Bookmark, BookmarkCheck, CheckCircle2, DollarSign, EyeOff, Globe, Loader2, MapPin, PenLine, Radar, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, X, ExternalLink,
+  Bookmark, BookmarkCheck, CheckCircle2, DollarSign, EyeOff, Globe, MapPin, PenLine, Radar, RefreshCw, Search, Send, SlidersHorizontal, Sparkles, X, ExternalLink,
 } from 'lucide-react';
 import { api, type FilterSettings, type Job, type JobDetails, type JobStatus, type JobsResponse, type Region, type Track } from '../api';
-import { CopyButton, Empty, Field, Modal, Overlay, PageHeader, Tabs, TrackEyebrow, timeAgo, useToast, useTrack } from '../components/ui';
+import { CopyButton, Empty, Field, Modal, Overlay, PageHeader, Tabs, TrackEyebrow, timeAgo, useToast, useTrack, Loader, Skeleton } from '../components/ui';
 import { DraftModal, LogApplicationModal } from '../components/dialogs';
 
 type Tab = 'matches' | 'saved' | 'applied' | 'all' | 'hidden';
 type Sort = 'newest' | 'match' | 'pay';
 
-const SOURCE_LABEL: Record<string, string> = { telegram: 'Telegram', myremotejobs: 'MyRemoteJobs', remoteok: 'Remote OK', weworkremotely: 'We Work Remotely', company: 'Careers page', remotive: 'Remotive', jobicy: 'Jobicy', himalayas: 'Himalayas', expertwoka: 'ExpertWoka' };
+const SOURCE_LABEL: Record<string, string> = { telegram: 'Telegram', myremotejobs: 'MyRemoteJobs', remoteok: 'Remote OK', weworkremotely: 'We Work Remotely', company: 'Careers page', remotive: 'Remotive', jobicy: 'Jobicy', himalayas: 'Himalayas', expertwoka: 'ExpertWoka', hackernews: 'Hacker News', arbeitnow: 'Arbeitnow' };
 /** Where a job came from, with each Telegram channel as its own source ("telegram:GigFinderNG"). */
 const sourceKeys = (j: Job) => j.sources.flatMap((s) =>
   s !== 'telegram' ? [s] : j.telegram?.some((p) => !p.site) ? j.telegram.filter((p) => !p.site).map((p) => `telegram:${p.channel}`) : j.channel ? [`telegram:${j.channel}`] : [s]);
@@ -68,7 +68,7 @@ export default function Scout() {
     : j.status === 'hidden';
 
   /** Jobs in the chosen region (Nigerian platforms vs everything else). */
-  const regional = useMemo(() => (data?.jobs ?? []).filter((j) => region === 'all' || j.region === region), [data, region]);
+  const regional = useMemo(() => (data?.jobs ?? []).filter((j) => track === 'frontend' || region === 'all' || j.region === region), [data, region, track]);
 
   const counts = useMemo(() => {
     const n = (t: Tab) => regional.filter((j) => inTab(j, t)).length;
@@ -149,7 +149,7 @@ export default function Scout() {
         </div>
       ) : null}
 
-      <div className="mb-4 inline-flex rounded-xl bg-white/[0.03] p-1 ring-1 ring-white/[0.07]">
+      {track !== 'frontend' && <div className="mb-4 inline-flex rounded-xl bg-white/[0.03] p-1 ring-1 ring-white/[0.07]">
         {([
           ['all', 'All regions', regionCounts.all],
           ['nigerian', '🇳🇬 Nigerian', regionCounts.nigerian],
@@ -164,7 +164,7 @@ export default function Scout() {
             <span className="font-mono text-[11px] text-zinc-500">{n}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className="mb-4">
         <Tabs
@@ -239,10 +239,10 @@ export default function Scout() {
       )}
 
       {!data ? (
-        <div className="grid gap-3">{[0, 1, 2].map((i) => <div key={i} className="card h-28 animate-pulse" />)}</div>
+        <div className="grid gap-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28 rounded-2xl" />)}</div>
       ) : !list.length ? (
         data.scraping ? (
-          <Empty icon={<Loader2 size={22} className="animate-spin" />} title="Scouting jobs…">This takes a few seconds the first time.</Empty>
+          <Loader label="Scouting jobs from every source" className="min-h-[30vh]" />
         ) : (
           <Empty icon={<Radar size={22} />} title="Nothing here yet">
             {tab === 'matches' ? 'No new matches right now. Refresh, or loosen the match rules.' : 'Jobs you mark will show up here.'}
@@ -390,7 +390,7 @@ function JobDrawer({ job, onClose, onStatus, onApplied, onDraft }: { job: Job; o
           {job.telegram?.length ? <TelegramSection posts={job.telegram} /> : null}
 
           <p className="label">Job description</p>
-          {!details && <p className="flex items-center gap-2 py-2 text-sm text-zinc-500"><Loader2 size={14} className="animate-spin" /> Fetching full description…</p>}
+          {!details && <div className="space-y-2 py-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /></div>}
           <div className="space-y-6">
             {sections.map((s, i) => (
               <div key={i}>

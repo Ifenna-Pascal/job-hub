@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Eye, FileText, Info, ListPlus, MessageSquareQuote, Plus, Star, Trash2, Upload, UserRound } from 'lucide-react';
 import { api, type Bank, type Profile } from '../api';
+import { CoverLettersSection, CvSlots } from '../components/Documents';
 import { DraftsSection } from '../components/Drafts';
-import { CopyButton, Field, Modal, OpenLink, PageHeader, SaveBadge, Section, TrackEyebrow, timeAgo, uid, useAutosave, useToast, useTrack } from '../components/ui';
+import { CopyButton, Field, Modal, OpenLink, PageHeader, SaveBadge, Section, TrackEyebrow, timeAgo, uid, useAutosave, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
 
 const FIELDS: { key: keyof Profile; label: string; link?: boolean; wide?: boolean }[] = [
   { key: 'fullName', label: 'Full name' },
@@ -20,6 +21,7 @@ const FIELDS: { key: keyof Profile; label: string; link?: boolean; wide?: boolea
 export default function InfoBank() {
   const track = useTrack();
   const toast = useToast();
+  const confirm = useConfirm();
   const [bank, setBank] = useState<Bank | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadLabel, setUploadLabel] = useState('');
@@ -33,9 +35,10 @@ export default function InfoBank() {
   }, [loaded]);
   const status = useAutosave(bank, (b) => api.saveBank(track, { profile: b.profile, customFields: b.customFields, answers: b.answers }));
 
-  if (!bank) return <p className="text-sm text-zinc-500">Loading…</p>;
+  if (!bank) return <PageSkeleton />;
   const setProfile = (k: keyof Profile, v: string) => setBank({ ...bank, profile: { ...bank.profile, [k]: v } });
   const reloadCvs = async () => { const b = await api.bank(track); setBank((cur) => (cur ? { ...cur, cvs: b.cvs } : b)); };
+  const software = track === 'frontend';
 
   const doUpload = async () => {
     if (!uploadFile) return;
@@ -58,8 +61,11 @@ export default function InfoBank() {
         actions={<SaveBadge status={status} />}
       />
 
+      {software && <div className="mb-5"><CvSlots track={track} cvs={bank.cvs} onChanged={reloadCvs} /></div>}
+
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
+          <CoverLettersSection key={track} track={track} initial={bank.coverLetters} />
           <Section title="Profile" icon={<UserRound size={15} />}>
             <div className="grid gap-4 sm:grid-cols-2">
               {FIELDS.map(({ key, label, link, wide }) => (
@@ -107,12 +113,12 @@ export default function InfoBank() {
         </div>
 
         <div className="space-y-5">
-          <Section
+          {!software && <div id="cvs" className="scroll-mt-6"><Section
             title="CV versions"
             icon={<FileText size={15} />}
             actions={<button className="btn-outline py-1.5 text-xs" onClick={() => fileRef.current?.click()}><Upload size={13} /> Upload</button>}
           >
-            <input ref={fileRef} type="file" accept=".pdf,.doc,.docx" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { setUploadFile(f); setUploadLabel(f.name.replace(/\.[^.]+$/, '')); } e.target.value = ''; }} />
+            <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.txt,.md" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { setUploadFile(f); setUploadLabel(f.name.replace(/\.[^.]+$/, '')); } e.target.value = ''; }} />
             <div className="space-y-2">
               {bank.cvs.map((cv) => (
                 <div key={cv.id} className={`rounded-xl border p-3 ${cv.isDefault ? 'border-violet-400/25 bg-violet-500/[0.06]' : 'border-white/[0.06] bg-black/20'}`}>
@@ -134,16 +140,16 @@ export default function InfoBank() {
                     {!cv.isDefault && <button className="btn-ghost px-2 py-1 text-xs" onClick={() => api.updateCv(cv.id, { isDefault: true }).then(reloadCvs)}><Star size={13} /> Make default</button>}
                     <button
                       className="btn-ghost ml-auto px-2 py-1 text-xs hover:text-rose-300"
-                      onClick={async () => { if (confirm(`Delete "${cv.label}"?`)) { await api.deleteCv(cv.id); reloadCvs(); } }}
+                      onClick={async () => { if (await confirm({ title: `Delete “${cv.label}”?`, message: 'The file is removed for good.', danger: true })) { await api.deleteCv(cv.id); reloadCvs(); } }}
                     >
                       <Trash2 size={13} />
                     </button>
                   </div>
                 </div>
               ))}
-              {!bank.cvs.length && <p className="text-sm text-zinc-500">No CV yet — upload one. Keep separate versions (e.g. "AI Training CV", "Frontend CV").</p>}
+              {!bank.cvs.length && <p className="text-sm text-zinc-500">No CV yet — upload one. Keep separate versions (e.g. "AI Training CV — Dec 2026").</p>}
             </div>
-          </Section>
+          </Section></div>}
 
           <Section title="Notes for whoever applies" icon={<Info size={15} />}>
             <textarea
