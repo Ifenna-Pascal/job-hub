@@ -227,7 +227,12 @@ export interface PlannerTask {
   link: string;        // in-app route, e.g. /ai/scout
   done: boolean;
   order: number;
+  /** Definition of done: every item must be ticked before the task counts as done. */
+  checklist?: ChecklistItem[];
+  /** The day this task was first planned for, if it was carried over to a later day. */
+  carriedFrom?: string;
 }
+export interface ChecklistItem { id: string; text: string; done: boolean }
 export interface WeekGoal { id: string; week: string; text: string; done: boolean } // week = Monday YYYY-MM-DD
 export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: string; version?: number }
 

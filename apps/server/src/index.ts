@@ -15,7 +15,8 @@ import { cvText, draft, fileText, type DraftKind } from './ai.js';
 import { cvForJob, fillLetter, letterForJob } from './roles.js';
 import { makeSite, uid } from './seed.js';
 import { cleanHandle, latestTweets } from './x.js';
-import { starterPlan } from './planner.js';
+import { carryOver, defaultChecklist } from './checklist.js';
+import { lagosToday, starterPlan } from './planner.js';
 import { ownerTaskRoutes, startOwnerReminders } from './ownerTasks.js';
 import { ROLE_KINDS, STAGES, TRACKS, type Application, type CoverLetter, type CvFile, type Draft, type RoleKind, type Job, type JobStatus, type PlannerTask, type WeekGoal, type Site, type Stage, type Track } from './types.js';
 
@@ -482,6 +483,7 @@ app.delete('/api/drafts/:id', (req, res) => {
 
 app.get('/api/:track/planner', (req, res) => {
   const t = track(req, res); if (!t) return;
+  if (carryOver(db.planners[t], lagosToday())) save();
   res.json(db.planners[t]);
 });
 
@@ -495,11 +497,21 @@ app.put('/api/:track/planner', (req, res) => {
     if (p.tasks.some((x) => !kept.has(x.id))) return res.status(403).json({ error: 'Only the owner can delete tasks' });
   }
   if (Array.isArray(tasks)) {
-    p.tasks = tasks.map((x: Partial<PlannerTask>, i: number) => ({
-      id: String(x.id || uid()), date: String(x.date ?? '').slice(0, 10), title: String(x.title ?? '').slice(0, 500),
-      notes: String(x.notes ?? ''), category: (x.category ?? 'admin') as PlannerTask['category'], siteId: x.siteId ?? null,
-      link: String(x.link ?? ''), done: !!x.done, order: Number.isFinite(x.order) ? Number(x.order) : i,
-    })).filter((x: PlannerTask) => /^\d{4}-\d{2}-\d{2}$/.test(x.date));
+    p.tasks = tasks.map((x: Partial<PlannerTask>, i: number) => {
+      const task: PlannerTask = {
+        id: String(x.id || uid()), date: String(x.date ?? '').slice(0, 10), title: String(x.title ?? '').slice(0, 500),
+        notes: String(x.notes ?? ''), category: (x.category ?? 'admin') as PlannerTask['category'], siteId: x.siteId ?? null,
+        link: String(x.link ?? ''), done: !!x.done, order: Number.isFinite(x.order) ? Number(x.order) : i,
+        ...(/^\d{4}-\d{2}-\d{2}$/.test(String(x.carriedFrom ?? '')) ? { carriedFrom: String(x.carriedFrom) } : {}),
+      };
+      task.checklist = Array.isArray(x.checklist)
+        ? x.checklist.slice(0, 40).map((c) => ({ id: String(c?.id || uid()), text: String(c?.text ?? '').slice(0, 300), done: !!c?.done }))
+        : defaultChecklist(task);
+      // A task is only done once every item of its definition of done is ticked.
+      if (task.checklist.some((c) => !c.done)) task.done = false;
+      return task;
+    }).filter((x: PlannerTask) => /^\d{4}-\d{2}-\d{2}$/.test(x.date));
+    carryOver(p, lagosToday());
   }
   if (Array.isArray(goals)) {
     p.goals = goals.map((g: Partial<WeekGoal>) => ({ id: String(g.id || uid()), week: String(g.week ?? '').slice(0, 10), text: String(g.text ?? ''), done: !!g.done }));

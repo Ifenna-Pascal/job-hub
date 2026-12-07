@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, CalendarCheck, Check, Flag, GripVertical, Pencil, Plus, RotateCcw, Target, Trash2, X } from 'lucide-react';
-import { api, type Planner as PlannerData, type PlannerTask, type Site, type TaskCategory, type WeekGoal } from '../api';
+import { ArrowUpRight, CalendarCheck, Check, CornerDownRight, Flag, GripVertical, ListChecks, Pencil, Plus, RotateCcw, Target, Trash2, X } from 'lucide-react';
+import { api, type ChecklistItem, type Planner as PlannerData, type PlannerTask, type Site, type TaskCategory, type WeekGoal } from '../api';
 import { useAuth } from '../auth';
 import { OwnerTasksPanel } from '../components/OwnerTasks';
-import { PageHeader, SaveBadge, TrackEyebrow, uid, useAutosave, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
+import { Modal, PageHeader, SaveBadge, TrackEyebrow, uid, useAutosave, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
 
 export const CATEGORY_META: Record<TaskCategory, { label: string; cls: string }> = {
   routine: { label: 'Daily', cls: 'bg-white/[0.05] text-zinc-300 ring-white/10' },
@@ -43,6 +43,7 @@ export default function Planner() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [sites, setSites] = useState<Site[]>([]);
   const [week, setWeek] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
     setPlan(null); setWeek(null);
@@ -76,6 +77,7 @@ export default function Planner() {
   const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(week, i)).filter((d) => d >= range.from && d <= range.to);
   const tasksOn = (d: string) => plan.tasks.filter((t) => t.date === d).sort(byDisplay);
   const inWeek = (w: string) => plan.tasks.filter((t) => mondayOf(t.date) === w);
+  const openTask = plan.tasks.find((t) => t.id === openId);
   const total = plan.tasks.length;
   const done = plan.tasks.filter((t) => t.done).length;
 
@@ -85,7 +87,10 @@ export default function Planner() {
   const patchTask = (id: string, patch: Partial<PlannerTask>) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   const removeTask = (id: string) => setTasks((ts) => ts.filter((t) => t.id !== id));
   const addTask = (date: string, title: string) =>
-    setTasks((ts) => [...ts, { id: uid(), date, title, notes: '', category: 'admin', siteId: null, link: '', done: false, order: ts.filter((t) => t.date === date).length }]);
+    setTasks((ts) => [...ts, {
+      id: uid(), date, title, notes: '', category: 'admin', siteId: null, link: '', done: false, order: ts.filter((t) => t.date === date).length,
+      checklist: [{ id: uid(), text: 'Task finished as described', done: false }],
+    }]);
 
   /** Move a task to a day at a position, renumbering both days. */
   const moveTask = (id: string, date: string, index: number) =>
@@ -172,7 +177,9 @@ export default function Planner() {
         onRemove={(id) => setGoals((gs) => gs.filter((g) => g.id !== id))}
       />
 
-      <DayGrid days={days} tasksOn={tasksOn} sites={sites} onPatch={patchTask} onRemove={user.role === 'owner' ? removeTask : undefined} onAdd={addTask} onMove={moveTask} />
+      <DayGrid days={days} tasksOn={tasksOn} sites={sites} onPatch={patchTask} onRemove={user.role === 'owner' ? removeTask : undefined} onAdd={addTask} onMove={moveTask} onOpen={setOpenId} />
+
+      {openTask && <TaskModal task={openTask} site={sites.find((s) => s.id === openTask.siteId)} onPatch={(p) => patchTask(openTask.id, p)} onClose={() => setOpenId(null)} />}
     </>
   );
 }
@@ -209,7 +216,7 @@ function WeekGoals({ goals, onAdd, onPatch, onRemove }: { week: string; goals: W
 
 /* ---------- days + drag and drop ---------- */
 
-function DayGrid({ days, tasksOn, sites, onPatch, onRemove, onAdd, onMove }: {
+function DayGrid({ days, tasksOn, sites, onPatch, onRemove, onAdd, onMove, onOpen }: {
   days: string[];
   tasksOn: (d: string) => PlannerTask[];
   sites: Site[];
@@ -218,6 +225,7 @@ function DayGrid({ days, tasksOn, sites, onPatch, onRemove, onAdd, onMove }: {
   onRemove?: (id: string) => void;
   onAdd: (date: string, title: string) => void;
   onMove: (id: string, date: string, index: number) => void;
+  onOpen: (id: string) => void;
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop>(null);
@@ -271,6 +279,7 @@ function DayGrid({ days, tasksOn, sites, onPatch, onRemove, onAdd, onMove }: {
                     onPatch={(p) => onPatch(t.id, p)}
                     onMoveDate={(nd) => onMove(t.id, nd, 999)}
                     onRemove={onRemove && (() => onRemove(t.id))}
+                    onOpen={() => onOpen(t.id)}
                   />
                 </div>
               ))}
@@ -301,10 +310,10 @@ function CheckBox({ checked, onChange }: { checked: boolean; onChange: (v: boole
   );
 }
 
-function TaskRow({ task, sites, dragging, onDragStart, onDragEnd, onDragOver, onDrop, onPatch, onMoveDate, onRemove }: {
+function TaskRow({ task, sites, dragging, onDragStart, onDragEnd, onDragOver, onDrop, onPatch, onMoveDate, onRemove, onOpen }: {
   task: PlannerTask; sites: Site[]; dragging: boolean;
   onDragStart: () => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void;
-  onPatch: (p: Partial<PlannerTask>) => void; onMoveDate: (d: string) => void; onRemove?: () => void;
+  onPatch: (p: Partial<PlannerTask>) => void; onMoveDate: (d: string) => void; onRemove?: () => void; onOpen: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task);
@@ -353,14 +362,19 @@ function TaskRow({ task, sites, dragging, onDragStart, onDragEnd, onDragOver, on
       className={`group flex items-start gap-2 rounded-xl border border-white/[0.06] bg-black/20 px-2 py-2 transition hover:border-white/[0.12] ${dragging ? 'opacity-40' : ''}`}
     >
       <GripVertical size={14} className="mt-0.5 shrink-0 cursor-grab text-zinc-600 active:cursor-grabbing" />
-      <div className="mt-px"><CheckBox checked={task.done} onChange={(v) => onPatch({ done: v })} /></div>
-      <div className="min-w-0 flex-1 cursor-text" onDoubleClick={() => { setDraft(task); setEditing(true); }}>
+      <div className="mt-px">
+        {/* Ticking a task with unticked definition-of-done items opens it instead. */}
+        <CheckBox checked={task.done} onChange={(v) => (v && !checklistDone(task) ? onOpen() : onPatch({ done: v }))} />
+      </div>
+      <div className="min-w-0 flex-1 cursor-pointer" onClick={onOpen}>
         <p className={`text-[13px] leading-snug ${task.done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}>{task.title}</p>
         {task.notes && !task.done && <p className="mt-0.5 text-xs leading-snug text-zinc-500">{task.notes}</p>}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <span className={`chip px-1.5 py-0 text-[10.5px] ${meta.cls}`}>{meta.label}</span>
+          {!!task.checklist?.length && <ChecklistChip items={task.checklist} />}
+          {task.carriedFrom && !task.done && <CarriedChip from={task.carriedFrom} date={task.date} />}
           {site && <span className="text-[11px] text-zinc-500">{site.name}</span>}
-          {task.link && <Link to={task.link} className="inline-flex items-center gap-0.5 text-[11px] text-zinc-500 hover:text-violet-300">Open <ArrowUpRight size={11} /></Link>}
+          {task.link && <Link to={task.link} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-0.5 text-[11px] text-zinc-500 hover:text-violet-300">Open <ArrowUpRight size={11} /></Link>}
         </div>
       </div>
       <div className="flex shrink-0 gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
@@ -382,5 +396,95 @@ function AddTask({ onAdd }: { onAdd: (title: string) => void }) {
       <input autoFocus className="input py-1.5 text-sm" placeholder="What needs doing?" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)} onBlur={() => !text && setOpen(false)} />
       <button className="btn-primary px-2.5 py-1.5" aria-label="Add"><Plus size={14} /></button>
     </form>
+  );
+}
+
+/* ---------- definition of done ---------- */
+
+const checklistDone = (t: PlannerTask) => (t.checklist ?? []).every((c) => c.done);
+const daysBetween = (a: string, b: string) => Math.round((fromKey(b).getTime() - fromKey(a).getTime()) / 864e5);
+
+function ChecklistChip({ items }: { items: ChecklistItem[] }) {
+  const n = items.filter((c) => c.done).length;
+  const all = n === items.length;
+  return (
+    <span className={`inline-flex items-center gap-1 text-[11px] ${all ? 'text-emerald-300' : n ? 'text-zinc-300' : 'text-zinc-500'}`} title="Definition of done">
+      <ListChecks size={11} /> {n}/{items.length}
+    </span>
+  );
+}
+
+function CarriedChip({ from, date }: { from: string; date: string }) {
+  const n = daysBetween(from, date);
+  return (
+    <span className="chip bg-amber-500/10 px-1.5 py-0 text-[10.5px] text-amber-200 ring-amber-400/25" title={`First planned for ${fmt(from, { weekday: 'long', day: 'numeric', month: 'long' })}`}>
+      <CornerDownRight size={10} /> Carried over{n > 1 ? ` · ${n} days` : ''}
+    </span>
+  );
+}
+
+/** A task opened up: details, and its definition of done to tick off. Done only when every item is ticked. */
+function TaskModal({ task, site, onPatch, onClose }: { task: PlannerTask; site?: Site; onPatch: (p: Partial<PlannerTask>) => void; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const items = task.checklist ?? [];
+  const n = items.filter((c) => c.done).length;
+  const all = n === items.length;
+  const meta = CATEGORY_META[task.category] ?? CATEGORY_META.admin;
+  // Ticking the last item finishes the task; unticking any item reopens it.
+  const setItems = (next: ChecklistItem[]) => onPatch({ checklist: next, done: next.length > 0 && next.every((c) => c.done) });
+  const toggle = (id: string, done: boolean) => setItems(items.map((c) => (c.id === id ? { ...c, done } : c)));
+
+  return (
+    <Modal
+      title={task.title}
+      onClose={onClose}
+      wide
+      footer={
+        <div className="flex w-full items-center justify-between gap-3">
+          <p className="text-xs text-zinc-500">{task.done ? 'Done. Untick an item to reopen it.' : all ? 'Everything is ticked.' : `Tick all ${items.length} items to finish this task.`}</p>
+          {task.done ? (
+            <button className="btn-outline" onClick={() => onPatch({ done: false })}><RotateCcw size={14} /> Reopen</button>
+          ) : (
+            <button className="btn-primary" disabled={!all} onClick={() => { onPatch({ done: true }); onClose(); }}><Check size={15} /> Mark as done</button>
+          )}
+        </div>
+      }
+    >
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+        <span className={`chip ${meta.cls}`}>{meta.label}</span>
+        <span>{fmt(task.date, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+        {task.carriedFrom && <CarriedChip from={task.carriedFrom} date={task.date} />}
+        {site && <span>· {site.name}</span>}
+        {task.link && <Link to={task.link} onClick={onClose} className="inline-flex items-center gap-0.5 text-violet-300 hover:text-violet-200">Open <ArrowUpRight size={12} /></Link>}
+      </div>
+      {task.notes && <p className="mb-5 rounded-xl bg-white/[0.03] px-3.5 py-3 text-sm leading-relaxed text-zinc-300 ring-1 ring-white/[0.06]">{task.notes}</p>}
+
+      <div className="mb-2 flex items-center justify-between">
+        <p className="label mb-0 flex items-center gap-1.5"><ListChecks size={13} /> Definition of done</p>
+        <span className={`font-mono text-xs ${all && items.length ? 'text-emerald-300' : 'text-zinc-500'}`}>{n}/{items.length}</span>
+      </div>
+      <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+        <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-400 transition-all duration-300" style={{ width: `${items.length ? (n / items.length) * 100 : 0}%` }} />
+      </div>
+      <div className="space-y-1">
+        {items.map((c) => (
+          <div key={c.id} className={`group flex items-center gap-3 rounded-lg px-2 py-1.5 transition ${c.done ? 'bg-emerald-500/[0.04]' : 'hover:bg-white/[0.03]'}`}>
+            <CheckBox checked={c.done} onChange={(v) => toggle(c.id, v)} />
+            <input
+              className={`min-w-0 flex-1 bg-transparent text-sm outline-none ${c.done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}
+              value={c.text}
+              onChange={(e) => setItems(items.map((x) => (x.id === c.id ? { ...x, text: e.target.value } : x)))}
+              aria-label="Definition of done item"
+            />
+            <button className="text-zinc-600 opacity-0 transition group-hover:opacity-100 hover:text-rose-300" onClick={() => setItems(items.filter((x) => x.id !== c.id))} aria-label="Remove item"><X size={14} /></button>
+          </div>
+        ))}
+        {!items.length && <p className="px-2 py-2 text-sm text-zinc-500">No items yet. Add what has to be true for this task to count as done.</p>}
+        <form className="flex items-center gap-3 px-2 pt-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { setItems([...items, { id: uid(), text: text.trim(), done: false }]); setText(''); } }}>
+          <Plus size={15} className="shrink-0 text-zinc-600" />
+          <input className="min-w-0 flex-1 bg-transparent text-sm text-zinc-300 outline-none placeholder:text-zinc-600" placeholder="Add an item…" value={text} onChange={(e) => setText(e.target.value)} />
+        </form>
+      </div>
+    </Modal>
   );
 }

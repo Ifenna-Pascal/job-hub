@@ -13,7 +13,8 @@ export interface CoverLetter { id: string; name: string; kind: RoleKind | 'gener
 export interface KV { id: string; label: string; value: string }
 export interface Answer { id: string; question: string; answer: string }
 export type TaskCategory = 'routine' | 'apply' | 'scout' | 'profile' | 'assessment' | 'followup' | 'learn' | 'admin' | 'review' | 'rest';
-export interface PlannerTask { id: string; date: string; title: string; notes: string; category: TaskCategory; siteId: string | null; link: string; done: boolean; order: number }
+export interface ChecklistItem { id: string; text: string; done: boolean }
+export interface PlannerTask { id: string; date: string; title: string; notes: string; category: TaskCategory; siteId: string | null; link: string; done: boolean; order: number; checklist?: ChecklistItem[]; carriedFrom?: string }
 export interface WeekGoal { id: string; week: string; text: string; done: boolean }
 export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: string }
 

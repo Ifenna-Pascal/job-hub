@@ -1,3 +1,4 @@
+import { withChecklists } from './checklist.js';
 import { uid } from './seed.js';
 import type { Planner, PlannerTask, Site, TaskCategory, Track, WeekGoal } from './types.js';
 
@@ -297,5 +298,5 @@ export function buildSoftwarePlan(sites: Site[], from = lagosToday(), done = new
 export const emptyPlanner = (): Planner => ({ tasks: [], goals: [], createdAt: '' });
 
 export function starterPlan(track: Track, sites: Site[]): Planner {
-  return track === 'ai' ? buildAiPlan(sites) : buildSoftwarePlan(sites);
+  return withChecklists(track === 'ai' ? buildAiPlan(sites) : buildSoftwarePlan(sites));
 }

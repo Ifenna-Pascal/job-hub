@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withChecklists } from './checklist.js';
 import { PLAN_VERSION, SOFTWARE_PLAN_VERSION, emptyPlanner, starterPlan, upgradeAiPlan, upgradeSoftwarePlan } from './planner.js';
 import { pgDeleteFile, pgFiles, pgGet, pgInit, pgPutFile, pgSet, usePg } from './pgstore.js';
 import {
@@ -127,6 +128,7 @@ function backfill(d: DB): DB {
   // The AI starter plan changed: rebuild it once from today, keeping earlier days as they were.
   if ((d.planners.ai.version ?? 1) < PLAN_VERSION) d.planners.ai = upgradeAiPlan(d.planners.ai, d.sites);
   if ((d.planners.frontend.version ?? 0) < SOFTWARE_PLAN_VERSION) d.planners.frontend = upgradeSoftwarePlan(d.planners.frontend, d.sites);
+  for (const t of TRACKS) withChecklists(d.planners[t]);
   return d;
 }
 
