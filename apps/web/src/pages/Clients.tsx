@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowRight, CalendarClock, Check, Eye, KanbanSquare, KeyRound, Plus, RefreshCw, Search, UserCog, UserPlus, Users } from 'lucide-react';
+import { ArrowRight, Check, KanbanSquare, KeyRound, Plus, RefreshCw, Search, UserCog, UserPlus, Users } from 'lucide-react';
 import { api, type Client, type ClientStatus, type User } from '../api';
 import { useAuth } from '../auth';
 import { Empty, Field, Modal, PageHeader, PageSkeleton, Tabs, timeAgo, useToast } from '../components/ui';
@@ -154,28 +154,34 @@ export default function Clients() {
 
 function ClientCard({ c, delay, owner, onReassign }: { c: Client; delay: number; owner: boolean; onReassign: () => void }) {
   const s = c.summary;
+  const alerts = [
+    s.overdue > 0 && { text: `${s.overdue} overdue`, dot: 'bg-rose-400', cls: 'text-rose-300' },
+    s.inReview > 0 && { text: `${s.inReview} to review`, dot: 'bg-violet-400', cls: 'text-violet-300' },
+    s.needsInput > 0 && { text: `${s.needsInput} details missing`, dot: 'bg-amber-400', cls: 'text-amber-300' },
+  ].filter(Boolean) as { text: string; dot: string; cls: string }[];
   return (
-    <Link to={`/clients/${c.id}`} style={{ animationDelay: `${delay}ms` }} className="card card-hover animate-rise flex flex-col p-4">
-      <div className="flex items-start gap-3">
-        <ClientAvatar client={c} />
+    <Link to={`/clients/${c.id}`} style={{ animationDelay: `${delay}ms` }} className="card card-hover animate-rise flex flex-col p-5">
+      <div className="flex items-center gap-3">
+        <ClientAvatar client={c} size={42} />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold text-zinc-100">{c.name}</p>
+          <p className="truncate text-[15px] font-semibold text-zinc-100">{c.name}</p>
           <p className="truncate text-xs text-zinc-500">{c.profile.headline || c.profile.targetRoles || 'No headline yet'}</p>
         </div>
         <span className={`chip shrink-0 ${CLIENT_STATUS[c.status].cls}`}>{CLIENT_STATUS[c.status].label}</span>
       </div>
-      <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+
+      <div className="mt-5 grid grid-cols-3 divide-x divide-white/[0.06]">
         <Stat n={s.open} label="Open tasks" />
         <Stat n={s.applications} label="Applied" />
         <Stat n={s.interviews + s.offers} label="Interviews" />
       </div>
-      <div className="mt-3 mb-4 flex flex-wrap gap-1.5 text-[11px]">
-        {s.overdue > 0 && <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-1.5 py-0.5 text-rose-300 ring-1 ring-rose-400/20"><CalendarClock size={11} /> {s.overdue} overdue</span>}
-        {s.inReview > 0 && <span className="inline-flex items-center gap-1 rounded-md bg-violet-500/10 px-1.5 py-0.5 text-violet-300 ring-1 ring-violet-400/20"><Eye size={11} /> {s.inReview} to review</span>}
-        {s.needsInput > 0 && <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-amber-300 ring-1 ring-amber-400/20"><AlertCircle size={11} /> {s.needsInput} details missing</span>}
-        {!s.overdue && !s.inReview && !s.needsInput && <span className="inline-flex items-center gap-1 text-zinc-500"><Check size={11} /> Nothing waiting</span>}
+
+      <div className="mt-4 mb-4 flex min-h-5 flex-wrap gap-x-3 gap-y-1 text-xs">
+        {alerts.map((x) => <span key={x.text} className={`inline-flex items-center gap-1.5 ${x.cls}`}><span className={`h-1.5 w-1.5 rounded-full ${x.dot}`} />{x.text}</span>)}
+        {!alerts.length && <span className="inline-flex items-center gap-1.5 text-zinc-500"><Check size={12} /> Nothing waiting</span>}
       </div>
-      <div className="mt-auto flex items-center justify-between border-t border-white/[0.05] pt-3">
+
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
         <StaffLine client={c} owner={owner} onReassign={onReassign} compact />
         <span className="shrink-0 text-[11px] text-zinc-500">Updated {timeAgo(c.updatedAt)}</span>
       </div>
@@ -184,9 +190,9 @@ function ClientCard({ c, delay, owner, onReassign }: { c: Client; delay: number;
 }
 
 const Stat = ({ n, label }: { n: number; label: string }) => (
-  <div className="rounded-lg bg-black/20 px-2 py-2 ring-1 ring-white/[0.04]">
-    <p className="font-mono text-lg font-medium text-white">{n}</p>
-    <p className="text-[10.5px] text-zinc-500">{label}</p>
+  <div className="px-3 first:pl-0">
+    <p className="text-xl font-semibold tracking-tight text-white tabular-nums">{n}</p>
+    <p className="text-[11px] text-zinc-500">{label}</p>
   </div>
 );
 

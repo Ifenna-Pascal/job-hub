@@ -6,17 +6,17 @@ import { useAuth } from '../auth';
 import { OwnerTasksPanel } from '../components/OwnerTasks';
 import { Modal, PageHeader, SaveBadge, TrackEyebrow, uid, useAutosave, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
 
-export const CATEGORY_META: Record<TaskCategory, { label: string; cls: string }> = {
-  routine: { label: 'Daily', cls: 'bg-white/[0.05] text-zinc-300 ring-white/10' },
-  apply: { label: 'Apply', cls: 'bg-violet-500/10 text-violet-200 ring-violet-400/20' },
-  scout: { label: 'Scout', cls: 'bg-cyan-500/10 text-cyan-200 ring-cyan-400/20' },
-  profile: { label: 'Profile', cls: 'bg-sky-500/10 text-sky-200 ring-sky-400/20' },
-  assessment: { label: 'Assessment', cls: 'bg-amber-500/10 text-amber-200 ring-amber-400/20' },
-  followup: { label: 'Follow-up', cls: 'bg-pink-500/10 text-pink-200 ring-pink-400/20' },
-  learn: { label: 'Practice', cls: 'bg-emerald-500/10 text-emerald-200 ring-emerald-400/20' },
-  admin: { label: 'Admin', cls: 'bg-white/[0.05] text-zinc-300 ring-white/10' },
-  review: { label: 'Review', cls: 'bg-indigo-500/10 text-indigo-200 ring-indigo-400/20' },
-  rest: { label: 'Rest', cls: 'bg-emerald-500/10 text-emerald-200 ring-emerald-400/20' },
+export const CATEGORY_META: Record<TaskCategory, { label: string; cls: string; dot: string }> = {
+  routine: { label: 'Daily', cls: 'bg-white/[0.05] text-zinc-300 ring-white/10', dot: 'bg-zinc-400' },
+  apply: { label: 'Apply', cls: 'bg-violet-500/10 text-violet-200 ring-violet-400/20', dot: 'bg-violet-400' },
+  scout: { label: 'Scout', cls: 'bg-cyan-500/10 text-cyan-200 ring-cyan-400/20', dot: 'bg-cyan-400' },
+  profile: { label: 'Profile', cls: 'bg-sky-500/10 text-sky-200 ring-sky-400/20', dot: 'bg-sky-400' },
+  assessment: { label: 'Assessment', cls: 'bg-amber-500/10 text-amber-200 ring-amber-400/20', dot: 'bg-amber-400' },
+  followup: { label: 'Follow-up', cls: 'bg-pink-500/10 text-pink-200 ring-pink-400/20', dot: 'bg-pink-400' },
+  learn: { label: 'Practice', cls: 'bg-emerald-500/10 text-emerald-200 ring-emerald-400/20', dot: 'bg-emerald-400' },
+  admin: { label: 'Admin', cls: 'bg-white/[0.05] text-zinc-300 ring-white/10', dot: 'bg-zinc-400' },
+  review: { label: 'Review', cls: 'bg-indigo-500/10 text-indigo-200 ring-indigo-400/20', dot: 'bg-indigo-400' },
+  rest: { label: 'Rest', cls: 'bg-emerald-500/10 text-emerald-200 ring-emerald-400/20', dot: 'bg-emerald-400' },
 };
 
 /* ---------- dates (all plain YYYY-MM-DD, no timezones) ---------- */
@@ -359,7 +359,7 @@ function TaskRow({ task, sites, dragging, onDragStart, onDragEnd, onDragOver, on
       onDragEnd={onDragEnd}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className={`group flex items-start gap-2 rounded-xl border border-white/[0.06] bg-black/20 px-2 py-2 transition hover:border-white/[0.12] ${dragging ? 'opacity-40' : ''}`}
+      className={`tile group flex items-start gap-2 px-2 py-2.5 ${task.done ? 'opacity-70' : ''} ${dragging ? '!opacity-40' : ''}`}
     >
       <GripVertical size={14} className="mt-0.5 shrink-0 cursor-grab text-zinc-600 active:cursor-grabbing" />
       <div className="mt-px">
@@ -370,7 +370,7 @@ function TaskRow({ task, sites, dragging, onDragStart, onDragEnd, onDragOver, on
         <p className={`text-[13px] leading-snug ${task.done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}>{task.title}</p>
         {task.notes && !task.done && <p className="mt-0.5 text-xs leading-snug text-zinc-500">{task.notes}</p>}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          <span className={`chip px-1.5 py-0 text-[10.5px] ${meta.cls}`}>{meta.label}</span>
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400"><span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />{meta.label}</span>
           {!!task.checklist?.length && <ChecklistChip items={task.checklist} />}
           {task.carriedFrom && !task.done && <CarriedChip from={task.carriedFrom} date={task.date} />}
           {site && <span className="text-[11px] text-zinc-500">{site.name}</span>}

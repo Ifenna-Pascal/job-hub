@@ -81,13 +81,13 @@ export function ClientApps({ client, isClient, onChanged }: { client: Client; is
                     const a = apps.find((x) => x.id === e.dataTransfer.getData('text/plain'));
                     if (a && a.stage !== stage) void update(a, { stage });
                   }}
-                  className={`flex min-h-64 flex-col rounded-2xl border p-2.5 transition ${dragOver === stage ? 'border-violet-400/40 bg-violet-500/[0.05]' : 'border-white/[0.06] bg-white/[0.015]'}`}
+                  className={`lane flex min-h-64 flex-col p-2 transition ${dragOver === stage ? '!border-violet-400/40' : ''}`}
                 >
                   <div className="mb-2 flex items-center justify-between px-1.5 py-1">
                     <span className="flex items-center gap-2 text-sm font-medium text-zinc-200"><span className={`h-2 w-2 rounded-full ${STAGE_META[stage].dot}`} />{STAGE_META[stage].label}</span>
-                    <span className="font-mono text-xs text-zinc-500">{items.length}</span>
+                    <span className="rounded-full bg-white/[0.05] px-2 py-px font-mono text-[11px] text-zinc-400">{items.length}</span>
                   </div>
-                  <div className="flex flex-1 flex-col gap-2">{items.map((a) => <AppCard key={a.id} a={a} draggable={!isClient} onOpen={() => setOpenId(a.id)} />)}</div>
+                  <div className="flex flex-1 flex-col gap-1.5">{items.map((a) => <AppCard key={a.id} a={a} draggable={!isClient} onOpen={() => setOpenId(a.id)} />)}</div>
                 </div>
               );
             })}
@@ -137,7 +137,7 @@ function AppCard({ a, draggable, onOpen }: { a: ClientApplication; draggable: bo
       draggable={draggable}
       onDragStart={(e) => e.dataTransfer.setData('text/plain', a.id)}
       onClick={onOpen}
-      className={`rounded-xl border border-white/[0.07] bg-panel/80 p-3 shadow-sm transition hover:border-white/[0.14] ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
+      className={`tile px-3.5 py-3 ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
     >
       <p className="text-sm leading-snug font-medium text-zinc-100">{a.title}</p>
       <p className="mt-0.5 truncate text-xs text-zinc-500">{a.company || '—'}{a.pay ? ` · ${a.pay}` : ''}</p>

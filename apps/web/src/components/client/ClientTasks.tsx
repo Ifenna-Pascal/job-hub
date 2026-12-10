@@ -10,11 +10,16 @@ export const TASK_STATUS: Record<ClientTaskStatus, { label: string; dot: string;
   in_review: { label: 'In review', dot: 'bg-violet-400', hint: 'Waiting for the team to check' },
   done: { label: 'Done', dot: 'bg-emerald-400', hint: 'Checked and finished' },
 };
-export const PRIORITY: Record<Priority, { label: string; cls: string }> = {
-  high: { label: 'High', cls: 'bg-rose-500/10 text-rose-300 ring-rose-400/20' },
-  medium: { label: 'Medium', cls: 'bg-amber-500/10 text-amber-300 ring-amber-400/20' },
-  low: { label: 'Low', cls: 'bg-white/[0.04] text-zinc-400 ring-white/10' },
+export const PRIORITY: Record<Priority, { label: string; cls: string; dot: string }> = {
+  high: { label: 'High', cls: 'bg-rose-500/10 text-rose-300 ring-rose-400/20', dot: 'bg-rose-400' },
+  medium: { label: 'Medium', cls: 'bg-amber-500/10 text-amber-300 ring-amber-400/20', dot: 'bg-amber-400' },
+  low: { label: 'Low', cls: 'bg-white/[0.04] text-zinc-400 ring-white/10', dot: 'bg-zinc-500' },
 };
+
+/** Priority as a small dot and word. */
+export const PriorityTag = ({ p }: { p: Priority }) => (
+  <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400"><span className={`h-1.5 w-1.5 rounded-full ${PRIORITY[p].dot}`} />{PRIORITY[p].label}</span>
+);
 
 /** The board's columns. The backlog lives on its own page. */
 const BOARD = CLIENT_TASK_STATUSES.filter((s) => s !== 'backlog');
@@ -109,17 +114,24 @@ export function ClientTasks({ client, isClient, onChanged, mode = 'board' }: { c
         {!items.length ? (
           <Empty icon={<Inbox size={22} />} title={q ? 'Nothing matches' : 'Backlog is empty'}>{isClient ? 'Nothing planned for later right now.' : 'Park ideas and later work here, then move them to the board.'}</Empty>
         ) : (
-          <div className="card divide-y divide-white/[0.05] overflow-hidden">
+          <div className="space-y-2">
             {items.map((t) => (
-              <div key={t.id} onClick={() => setOpenId(t.id)} className="group flex cursor-pointer items-center gap-3 px-4 py-3 transition hover:bg-white/[0.025]">
-                <span className={`chip shrink-0 px-1.5 py-0 text-[10.5px] ${PRIORITY[t.priority].cls}`}>{PRIORITY[t.priority].label}</span>
+              <div key={t.id} onClick={() => setOpenId(t.id)} className="tile group flex cursor-pointer items-center gap-4 px-4 py-3.5">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-zinc-100">{t.title}</p>
-                  {t.description && <p className="truncate text-xs text-zinc-500">{t.description}</p>}
+                  {t.description && <p className="mt-0.5 truncate text-xs text-zinc-500">{t.description}</p>}
                 </div>
-                {t.comments.length > 0 && <span className="hidden items-center gap-1 text-[11px] text-zinc-500 sm:inline-flex"><MessageSquare size={11} /> {t.comments.length}</span>}
-                {t.dueDate && <span className="hidden items-center gap-1 text-[11px] text-zinc-500 sm:inline-flex"><CalendarClock size={11} /> {fmtDate(t.dueDate)}</span>}
-                <button className="btn-outline shrink-0 py-1 text-xs" onClick={(e) => { e.stopPropagation(); toTop(t); toast('Moved to To do'); }}>To do <ArrowRight size={12} /></button>
+                <div className="hidden shrink-0 items-center gap-4 sm:flex">
+                  <PriorityTag p={t.priority} />
+                  {t.dueDate && <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500"><CalendarClock size={12} /> {fmtDate(t.dueDate)}</span>}
+                  {t.comments.length > 0 && <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500"><MessageSquare size={12} /> {t.comments.length}</span>}
+                </div>
+                <button
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-violet-300 transition hover:bg-violet-500/10 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                  onClick={(e) => { e.stopPropagation(); toTop(t); toast('Moved to To do'); }}
+                >
+                  Move to To do <ArrowRight size={12} />
+                </button>
               </div>
             ))}
           </div>
@@ -153,13 +165,13 @@ export function ClientTasks({ client, isClient, onChanged, mode = 'board' }: { c
               key={status}
               onDragOver={(e) => { e.preventDefault(); if (drop?.status !== status) setDrop({ status, index: items.length }); }}
               onDrop={(e) => { e.preventDefault(); finish(); }}
-              className={`flex min-h-80 w-72 shrink-0 flex-col rounded-2xl border p-2.5 transition xl:w-auto xl:flex-1 ${drop?.status === status && dragId ? (locked ? 'border-rose-400/30 bg-rose-500/[0.03]' : 'border-violet-400/40 bg-violet-500/[0.05]') : 'border-white/[0.06] bg-white/[0.015]'}`}
+              className={`lane flex min-h-80 w-72 shrink-0 flex-col p-2 transition xl:w-auto xl:flex-1 ${drop?.status === status && dragId ? (locked ? '!border-rose-400/30' : '!border-violet-400/40') : ''}`}
             >
               <div className="mb-2 flex items-center justify-between px-1.5 py-1" title={TASK_STATUS[status].hint}>
                 <span className="flex items-center gap-2 text-sm font-medium text-zinc-200"><span className={`h-2 w-2 rounded-full ${TASK_STATUS[status].dot}`} />{TASK_STATUS[status].label}{locked && <Lock size={11} className="text-zinc-600" />}</span>
-                <span className="font-mono text-xs text-zinc-500">{items.length}</span>
+                <span className="rounded-full bg-white/[0.05] px-2 py-px font-mono text-[11px] text-zinc-400">{items.length}</span>
               </div>
-              <div className="flex flex-1 flex-col gap-2">
+              <div className="flex flex-1 flex-col gap-1.5">
                 {items.map((t, i) => (
                   <div key={t.id}>
                     {drop?.status === status && drop.index === i && dragId && dragId !== t.id && <DropLine />}
@@ -206,12 +218,12 @@ function TaskCard({ t, dragging, draggable, onDragStart, onDragEnd, onDragOver, 
       onDragOver={onDragOver}
       onDrop={onDrop}
       onClick={onOpen}
-      className={`rounded-xl border border-white/[0.07] bg-panel/80 p-3 shadow-sm transition hover:border-white/[0.14] ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${dragging ? 'opacity-40' : ''}`}
+      className={`tile px-3.5 py-3 ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${dragging ? 'opacity-40' : ''}`}
     >
-      <p className={`text-sm leading-snug font-medium ${done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}>{t.title}</p>
-      {t.description && !done && <p className="mt-1 line-clamp-2 text-xs leading-snug text-zinc-500">{t.description}</p>}
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span className={`chip px-1.5 py-0 text-[10.5px] ${PRIORITY[t.priority].cls}`}>{PRIORITY[t.priority].label}</span>
+      <p className={`text-[13.5px] leading-snug font-medium ${done ? 'text-zinc-500 line-through decoration-zinc-600' : 'text-zinc-100'}`}>{t.title}</p>
+      {t.description && !done && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500">{t.description}</p>}
+      <div className="mt-3 flex items-center gap-3 text-[11px]">
+        <PriorityTag p={t.priority} />
         {t.dueDate && <span className={`inline-flex items-center gap-1 ${dueCls(t.dueDate, done)}`}><CalendarClock size={11} /> {fmtDate(t.dueDate)}</span>}
         {t.comments.length > 0 && <span className="ml-auto inline-flex items-center gap-1 text-zinc-500"><MessageSquare size={11} /> {t.comments.length}</span>}
       </div>

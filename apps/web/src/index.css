@@ -142,12 +142,16 @@ html.light body {
 }
 html.light ::selection { background: rgb(139 92 246 / 0.22); }
 html.light * { scrollbar-color: rgb(24 24 27 / 0.18) transparent; }
-/* Surfaces: crisp white cards with a soft violet-tinted shadow instead of translucent glass. */
+/* Surfaces: crisp white cards with a hairline border and barely any shadow. */
 html.light .card {
-  background: rgb(255 255 255 / 0.85);
-  border-color: rgb(24 24 27 / 0.07);
-  box-shadow: 0 1px 2px rgb(24 24 27 / 0.04), 0 10px 30px -14px rgb(91 33 182 / 0.16);
+  background: rgb(255 255 255 / 0.9);
+  border-color: rgb(24 24 27 / 0.08);
+  box-shadow: 0 1px 2px rgb(24 24 27 / 0.03);
 }
+/* Small cards inside boards and lists: flat white, border only. */
+html.light .tile { background: #fff; border-color: rgb(24 24 27 / 0.08); box-shadow: none; }
+html.light .tile:hover { border-color: rgb(124 58 237 / 0.28); background: #fff; }
+html.light .lane { background: rgb(24 24 27 / 0.025); border-color: transparent; }
 html.light .card-hover:hover { background: #fff; border-color: rgb(124 58 237 / 0.22); }
 html.light .input { background: #fff; border-color: rgb(24 24 27 / 0.1); }
 html.light .input:focus { border-color: rgb(139 92 246 / 0.55); }
@@ -158,6 +162,8 @@ html.light .bg-black\/60, html.light .bg-black\/50 { background: rgb(24 24 27 / 
 html.light aside.bg-black\/20 { background: rgb(255 255 255 / 0.6); }
 
 @utility card { @apply rounded-2xl border border-white/[0.07] bg-white/[0.025] shadow-[inset_0_1px_0_0_rgb(255_255_255/0.04)] backdrop-blur-sm; }
+@utility tile { @apply rounded-xl border border-white/[0.06] bg-white/[0.03] transition duration-150 hover:border-white/[0.13] hover:bg-white/[0.045]; }
+@utility lane { @apply rounded-2xl border border-white/[0.04] bg-white/[0.012]; }
 @utility card-hover { @apply transition duration-200 hover:border-white/[0.13] hover:bg-white/[0.04]; }
 @utility input { @apply w-full rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-500 focus:border-violet-400/50 focus:bg-white/[0.05] focus:ring-4 focus:ring-violet-500/10; }
 @utility btn { @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium whitespace-nowrap transition duration-150 disabled:pointer-events-none disabled:opacity-40; }
