@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Briefcase, CalendarClock, Check, Copy, Eye, EyeOff, Inbox, KanbanSquare, KeyRound, ListTodo, Trash2, UserRound, Users } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Briefcase, CalendarClock, Check, ChevronDown, Copy, Eye, EyeOff, Inbox, KanbanSquare, KeyRound, ListTodo, Trash2, UserRound, Users } from 'lucide-react';
 import { api, type Client, type ClientApplication, type ClientStatus, type ClientTask } from '../api';
 import { useAuth } from '../auth';
 import { Empty, Modal, PageSkeleton, STAGE_META, fmtDate, timeAgo, useConfirm, useToast } from '../components/ui';
@@ -72,7 +72,18 @@ function Header({ client, isClient, onChange }: { client: Client; isClient: bool
   const [team, setTeam] = useState(false);
   const [signIn, setSignIn] = useState(false);
 
-  const setStatus = async (status: ClientStatus) => onChange(await api.saveClient(client.id, { status }));
+  const setStatus = async (status: ClientStatus) => {
+    if (status === client.status) return;
+    const away = status !== 'active';
+    const ok = await confirm({
+      title: `Mark ${client.name} as ${CLIENT_STATUS[status].label}?`,
+      message: away ? `They move off your Active list and out of “Applying for” when you log jobs. Nothing is deleted, and you can set them back to Active any time.` : 'They go back on your Active list.',
+      confirmLabel: `Mark ${CLIENT_STATUS[status].label}`,
+    });
+    if (!ok) return;
+    onChange(await api.saveClient(client.id, { status }));
+    toast(`${client.name} is now ${CLIENT_STATUS[status].label}`);
+  };
   const remove = async () => {
     if (!(await confirm({ title: `Remove ${client.name}?`, message: 'Their bio, documents, tasks, applications and sign-in are deleted for good.', confirmLabel: 'Remove client', danger: true }))) return;
     await api.deleteClient(client.id);
@@ -93,14 +104,18 @@ function Header({ client, isClient, onChange }: { client: Client; isClient: bool
               {isClient ? (
                 <span className={`chip ${CLIENT_STATUS[client.status].cls}`}>{CLIENT_STATUS[client.status].label}</span>
               ) : (
-                <select
-                  className={`chip cursor-pointer appearance-none bg-transparent pr-2 outline-none ${CLIENT_STATUS[client.status].cls}`}
-                  value={client.status}
-                  onChange={(e) => setStatus(e.target.value as ClientStatus)}
-                  aria-label="Client status"
-                >
-                  {Object.entries(CLIENT_STATUS).map(([k, v]) => <option key={k} value={k} className="bg-zinc-900 text-zinc-200">{v.label}</option>)}
-                </select>
+                <label className={`chip relative cursor-pointer gap-1 pr-1.5 ${CLIENT_STATUS[client.status].cls}`} title="Change status">
+                  {CLIENT_STATUS[client.status].label}
+                  <ChevronDown size={12} />
+                  <select
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                    value={client.status}
+                    onChange={(e) => setStatus(e.target.value as ClientStatus)}
+                    aria-label="Client status"
+                  >
+                    {Object.entries(CLIENT_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </select>
+                </label>
               )}
             </div>
             <p className="mt-1 text-sm text-zinc-400">{client.profile.headline || client.profile.targetRoles || (isClient ? 'Your job search workspace' : 'Add a headline in the Bio tab')}</p>

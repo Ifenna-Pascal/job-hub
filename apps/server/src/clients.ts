@@ -166,7 +166,10 @@ export function clientRoutes(app: Express) {
     }
     if (isStaff(u)) {
       if (typeof b.name === 'string' && b.name.trim()) c.name = str(b.name, 120).trim();
-      if (['active', 'paused', 'done'].includes(b.status)) c.status = b.status;
+      if (['active', 'paused', 'done'].includes(b.status) && b.status !== c.status) {
+        c.status = b.status;
+        log(req, 'Changed client status', `${c.name} → ${({ active: 'Active', paused: 'Paused', done: 'Placed / done' } as const)[c.status]}`);
+      }
     }
     if (u.role === 'owner' && Array.isArray(b.staffIds)) {
       c.staffIds = b.staffIds.filter((id: string) => db.users.some((x) => x.id === id && x.role === 'assistant'));

@@ -139,7 +139,11 @@ export default function Clients() {
           {owner ? <>Onboard your first client: add their bio, give them tasks and track the applications you make for them.</> : 'The owner assigns clients to staff.'}
         </Empty>
       ) : !list.length ? (
-        <Empty icon={<Search size={22} />} title="No clients match">Try another filter.</Empty>
+        <Empty icon={<Search size={22} />} title={status === 'active' && !q ? 'No active clients' : 'No clients match'}>
+          {status !== 'all' && !q && clients.length > 0
+            ? <>Your {clients.length === 1 ? 'client is' : `${clients.length} clients are`} under other tabs. <button className="text-violet-300 underline underline-offset-4" onClick={() => setStatus('all')}>Show all</button></>
+            : 'Try another filter.'}
+        </Empty>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {list.map((c, i) => <ClientCard key={c.id} c={c} delay={i * 25} owner={owner} onReassign={() => setReassign(c)} />)}
