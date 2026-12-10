@@ -88,7 +88,7 @@ export const CLIENT_PROFILE_FIELDS = [
 export type ClientProfileKey = (typeof CLIENT_PROFILE_FIELDS)[number][0];
 export interface ClientField { id: string; label: string; value: string; hint: string; ask: boolean; updatedAt: string; updatedBy: string }
 export interface ClientDoc { id: string; label: string; fileName: string; uploadedAt: string; uploadedBy: string }
-export interface ClientSummary { open: number; inReview: number; overdue: number; done: number; applications: number; interviews: number; offers: number; needsInput: number }
+export interface ClientSummary { open: number; backlog: number; inReview: number; overdue: number; done: number; applications: number; interviews: number; offers: number; needsInput: number }
 export interface Client {
   id: string; name: string; status: ClientStatus; staffIds: string[]; profile: Record<ClientProfileKey, string>; bio: string;
   fields: ClientField[]; docs: ClientDoc[]; inviteCode: string | null; createdAt: string; updatedAt: string;

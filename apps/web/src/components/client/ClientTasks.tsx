@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
-import { CalendarClock, Lock, MessageSquare, Plus, Search, Send, Trash2 } from 'lucide-react';
+import { ArrowRight, CalendarClock, Inbox, Lock, MessageSquare, Plus, Search, Send, Trash2 } from 'lucide-react';
 import { api, CLIENT_TASK_STATUSES, type Client, type ClientTask, type ClientTaskStatus, type Priority } from '../../api';
-import { Field, Modal, PageSkeleton, fmtDate, timeAgo, today, useConfirm, useToast } from '../ui';
+import { Empty, Field, Modal, PageSkeleton, fmtDate, timeAgo, today, useConfirm, useToast } from '../ui';
 
 export const TASK_STATUS: Record<ClientTaskStatus, { label: string; dot: string; hint: string }> = {
   backlog: { label: 'Backlog', dot: 'bg-zinc-500', hint: 'Planned, not started' },
@@ -16,6 +16,8 @@ export const PRIORITY: Record<Priority, { label: string; cls: string }> = {
   low: { label: 'Low', cls: 'bg-white/[0.04] text-zinc-400 ring-white/10' },
 };
 
+/** The board's columns. The backlog lives on its own page. */
+const BOARD = CLIENT_TASK_STATUSES.filter((s) => s !== 'backlog');
 const byOrder = (a: ClientTask, b: ClientTask) => a.order - b.order;
 const dueCls = (d: string | null, done: boolean) => {
   if (!d || done) return 'text-zinc-500';
@@ -25,8 +27,11 @@ const dueCls = (d: string | null, done: boolean) => {
   return d <= soon ? 'text-amber-300' : 'text-zinc-500';
 };
 
-/** A Jira-style board: backlog → to do → in progress → in review → done. Clients move their tasks up to "In review". */
-export function ClientTasks({ client, isClient, onChanged }: { client: Client; isClient: boolean; onChanged: () => void }) {
+/**
+ * A Jira-style board (to do → in progress → in review → done), or with mode="backlog" the backlog as its own list.
+ * Clients move their tasks up to "In review"; the team marks them done.
+ */
+export function ClientTasks({ client, isClient, onChanged, mode = 'board' }: { client: Client; isClient: boolean; onChanged: () => void; mode?: 'board' | 'backlog' }) {
   const toast = useToast();
   const [tasks, setTasks] = useState<ClientTask[] | null>(null);
   const [q, setQ] = useState('');
@@ -70,6 +75,60 @@ export function ClientTasks({ client, isClient, onChanged }: { client: Client; i
 
   if (!tasks) return <PageSkeleton rows={2} />;
   const open = tasks.find((t) => t.id === openId);
+  const modals = (
+    <>
+      {adding && <NewTaskModal clientId={client.id} status={adding} onClose={() => setAdding(null)} onCreated={(t) => { setTasks((ts) => [...(ts ?? []), t]); onChanged(); }} />}
+      {open && (
+        <TaskModal
+          t={open}
+          isClient={isClient}
+          onClose={() => setOpenId(null)}
+          onPatch={(p) => patch(open, p)}
+          onReplace={replace}
+          onDeleted={() => { setTasks((ts) => ts?.filter((x) => x.id !== open.id) ?? null); setOpenId(null); onChanged(); }}
+        />
+      )}
+    </>
+  );
+
+  if (mode === 'backlog') {
+    const items = column('backlog');
+    const toTop = (t: ClientTask) => { const first = column('todo')[0]; void patch(t, { status: 'todo', order: first ? first.order - 1 : 0 }); };
+    return (
+      <>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-zinc-500">{isClient ? 'Things planned for later. They move to your task board when it’s time.' : 'Ideas and later work. Move a task to the board when it’s time to start.'}</p>
+          <div className="flex items-center gap-2">
+            <div className="relative w-full sm:w-56">
+              <Search size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-500" />
+              <input className="input pl-9" placeholder="Search backlog" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            {!isClient && <button className="btn-primary shrink-0" onClick={() => setAdding('backlog')}><Plus size={16} /> Add to backlog</button>}
+          </div>
+        </div>
+        {!items.length ? (
+          <Empty icon={<Inbox size={22} />} title={q ? 'Nothing matches' : 'Backlog is empty'}>{isClient ? 'Nothing planned for later right now.' : 'Park ideas and later work here, then move them to the board.'}</Empty>
+        ) : (
+          <div className="card divide-y divide-white/[0.05] overflow-hidden">
+            {items.map((t) => (
+              <div key={t.id} onClick={() => setOpenId(t.id)} className="group flex cursor-pointer items-center gap-3 px-4 py-3 transition hover:bg-white/[0.025]">
+                <span className={`chip shrink-0 px-1.5 py-0 text-[10.5px] ${PRIORITY[t.priority].cls}`}>{PRIORITY[t.priority].label}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-zinc-100">{t.title}</p>
+                  {t.description && <p className="truncate text-xs text-zinc-500">{t.description}</p>}
+                </div>
+                {t.comments.length > 0 && <span className="hidden items-center gap-1 text-[11px] text-zinc-500 sm:inline-flex"><MessageSquare size={11} /> {t.comments.length}</span>}
+                {t.dueDate && <span className="hidden items-center gap-1 text-[11px] text-zinc-500 sm:inline-flex"><CalendarClock size={11} /> {fmtDate(t.dueDate)}</span>}
+                <button className="btn-outline shrink-0 py-1 text-xs" onClick={(e) => { e.stopPropagation(); toTop(t); toast('Moved to To do'); }}>To do <ArrowRight size={12} /></button>
+              </div>
+            ))}
+          </div>
+        )}
+        {modals}
+      </>
+    );
+  }
+
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -86,7 +145,7 @@ export function ClientTasks({ client, isClient, onChanged }: { client: Client; i
       </div>
 
       <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-3">
-        {CLIENT_TASK_STATUSES.map((status) => {
+        {BOARD.map((status) => {
           const items = column(status);
           const locked = isClient && status === 'done';
           return (
@@ -117,7 +176,7 @@ export function ClientTasks({ client, isClient, onChanged }: { client: Client; i
                   </div>
                 ))}
                 {drop?.status === status && drop.index >= items.length && dragId && <DropLine />}
-                {!items.length && !dragId && <p className="py-6 text-center text-xs text-zinc-600">{status === 'backlog' && !isClient ? 'Ideas and later work' : 'Nothing here'}</p>}
+                {!items.length && !dragId && <p className="py-6 text-center text-xs text-zinc-600">Nothing here</p>}
               </div>
               {!isClient && status !== 'done' && (
                 <button className="mt-2 flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs text-zinc-500 transition hover:text-zinc-200" onClick={() => setAdding(status)}><Plus size={13} /> Add</button>
@@ -127,17 +186,7 @@ export function ClientTasks({ client, isClient, onChanged }: { client: Client; i
         })}
       </div>
 
-      {adding && <NewTaskModal clientId={client.id} status={adding} onClose={() => setAdding(null)} onCreated={(t) => { setTasks((ts) => [...(ts ?? []), t]); onChanged(); }} />}
-      {open && (
-        <TaskModal
-          t={open}
-          isClient={isClient}
-          onClose={() => setOpenId(null)}
-          onPatch={(p) => patch(open, p)}
-          onReplace={replace}
-          onDeleted={() => { setTasks((ts) => ts?.filter((x) => x.id !== open.id) ?? null); setOpenId(null); onChanged(); }}
-        />
-      )}
+      {modals}
     </>
   );
 }

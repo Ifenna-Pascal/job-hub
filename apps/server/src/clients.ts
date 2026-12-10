@@ -77,9 +77,10 @@ function view(c: Client, u: User) {
     login: isStaff(u) && loginOf(c) ? { username: loginOf(c)!.username, password: unseal(loginOf(c)!.shownPassword) } : null,
     staff,
     summary: {
-      open: tasks.filter((t) => t.status !== 'done').length,
+      open: tasks.filter((t) => t.status !== 'done' && t.status !== 'backlog').length,
+      backlog: tasks.filter((t) => t.status === 'backlog').length,
       inReview: tasks.filter((t) => t.status === 'in_review').length,
-      overdue: tasks.filter((t) => t.status !== 'done' && t.dueDate && t.dueDate < today).length,
+      overdue: tasks.filter((t) => t.status !== 'done' && t.status !== 'backlog' && t.dueDate && t.dueDate < today).length,
       done: tasks.filter((t) => t.status === 'done').length,
       applications: apps.length,
       interviews: apps.filter((a) => a.stage === 'interview' || a.stage === 'assessment').length,

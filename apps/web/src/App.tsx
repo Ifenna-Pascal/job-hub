@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import {
-  Activity as ActivityIcon, Briefcase, Eye, Globe, KanbanSquare, KeyRound, LayoutDashboard, Library, ListChecks, ListTodo, LogOut, Menu, Moon, Radar, Settings as SettingsIcon, Sun, UserRound, Users, Wallet, X,
+  Activity as ActivityIcon, Briefcase, ChevronDown, Eye, Globe, Inbox, KanbanSquare, KeyRound, LayoutDashboard, Library, ListChecks, ListTodo, LogOut, Menu, Moon, Radar, Settings as SettingsIcon, Sun, UserRound, Users, Wallet, X,
 } from 'lucide-react';
 import { api, TRACKS, type Client, type Track } from './api';
 import { useAuth } from './auth';
@@ -104,7 +104,44 @@ function PasswordModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+const COLLAPSED_KEY = 'jh.nav.collapsed';
+const readCollapsed = (): string[] => { try { return JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]'); } catch { return []; } };
+
+/** Which sidebar sections are folded, remembered on this device. */
+function useCollapsed() {
+  const [closed, setClosed] = useState<string[]>(readCollapsed);
+  const toggle = (id: string) => setClosed((c) => {
+    const next = c.includes(id) ? c.filter((x) => x !== id) : [...c, id];
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+    return next;
+  });
+  return { isOpen: (id: string) => !closed.includes(id), toggle };
+}
+
+/** A sidebar section whose heading folds it away. */
+function NavSection({ id, title, dot, badge, nav, children }: { id: string; title: string; dot?: string; badge?: number; nav: ReturnType<typeof useCollapsed>; children: ReactNode }) {
+  const open = nav.isOpen(id);
+  return (
+    <div>
+      <button
+        onClick={() => nav.toggle(id)}
+        aria-expanded={open}
+        className="group mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold tracking-[0.1em] text-zinc-500 uppercase transition hover:bg-white/[0.03] hover:text-zinc-300"
+      >
+        {dot && <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />}
+        <span className="flex-1 text-left">{title}</span>
+        {!open && !!badge && <span className="rounded-full bg-violet-500/15 px-1.5 font-mono text-[10px] tracking-normal text-violet-200">{badge}</span>}
+        <ChevronDown size={14} className={`transition-transform duration-200 ${open ? '' : '-rotate-90'}`} />
+      </button>
+      <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+        <div className="flex min-h-0 flex-col gap-0.5 overflow-hidden">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const nav = useCollapsed();
   const clients = useSidebarClients();
   return (
     <div className="flex h-full flex-col">
@@ -119,12 +156,11 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <div className="ml-auto hidden lg:block"><ThemeToggle /></div>
       </div>
 
-      <nav className="mt-7 flex flex-1 flex-col gap-6 overflow-y-auto">
+      <nav className="mt-7 flex flex-1 flex-col gap-4 overflow-y-auto">
         <div className="flex flex-col gap-0.5">
           <NavLink to="/" end className={linkCls} onClick={onNavigate}><LayoutDashboard size={17} /> Overview</NavLink>
         </div>
-        <div className="flex flex-col gap-0.5">
-          <p className="mb-2 flex items-center gap-2 px-3 text-[11px] font-semibold tracking-[0.1em] text-zinc-500 uppercase"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Clients</p>
+        <NavSection id="clients" title="Clients" dot="bg-emerald-400" nav={nav} badge={clients.reduce((n, c) => n + c.summary.inReview + c.summary.overdue, 0)}>
           <NavLink to="/clients" end className={linkCls} onClick={onNavigate}><Users size={17} /> All clients</NavLink>
           {clients.slice(0, 8).map((c) => (
             <NavLink key={c.id} to={`/clients/${c.id}`} className={linkCls} onClick={onNavigate}>
@@ -133,26 +169,20 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               {c.summary.inReview + c.summary.overdue > 0 && <span className="rounded-full bg-violet-500/15 px-1.5 font-mono text-[10px] text-violet-200">{c.summary.inReview + c.summary.overdue}</span>}
             </NavLink>
           ))}
-        </div>
+        </NavSection>
         {TRACKS.map((t: Track) => (
-          <div key={t}>
-            <p className="mb-2 flex items-center gap-2 px-3 text-[11px] font-semibold tracking-[0.1em] text-zinc-500 uppercase">
-              <span className={`h-1.5 w-1.5 rounded-full ${TRACK_META[t].dot}`} /> {TRACK_META[t].label}
-            </p>
-            <div className="flex flex-col gap-0.5">
-              {TRACK_NAV.map(({ path, label, icon: Icon }) => (
-                <NavLink key={path} to={`/${trackPath(t)}/${path}`} className={linkCls} onClick={onNavigate}>
-                  <Icon size={17} /> {label}
-                </NavLink>
-              ))}
-            </div>
-          </div>
+          <NavSection key={t} id={t} title={TRACK_META[t].label} dot={TRACK_META[t].dot} nav={nav}>
+            {TRACK_NAV.map(({ path, label, icon: Icon }) => (
+              <NavLink key={path} to={`/${trackPath(t)}/${path}`} className={linkCls} onClick={onNavigate}>
+                <Icon size={17} /> {label}
+              </NavLink>
+            ))}
+          </NavSection>
         ))}
-        <div className="flex flex-col gap-0.5">
-          <p className="mb-2 px-3 text-[11px] font-semibold tracking-[0.1em] text-zinc-500 uppercase">Workspace</p>
+        <NavSection id="workspace" title="Workspace" nav={nav}>
           <NavLink to="/activity" className={linkCls} onClick={onNavigate}><ActivityIcon size={17} /> Activity</NavLink>
           <NavLink to="/settings" className={linkCls} onClick={onNavigate}><SettingsIcon size={17} /> Settings</NavLink>
-        </div>
+        </NavSection>
       </nav>
 
       <UserBox />
@@ -164,6 +194,7 @@ const CLIENT_NAV = [
   { path: 'overview', label: 'Overview', icon: Eye },
   { path: 'bio', label: 'My bio', icon: UserRound },
   { path: 'tasks', label: 'My tasks', icon: ListTodo },
+  { path: 'backlog', label: 'Backlog', icon: Inbox },
   { path: 'applications', label: 'Applications', icon: KanbanSquare },
 ];
 

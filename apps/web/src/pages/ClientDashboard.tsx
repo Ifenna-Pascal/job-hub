@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Briefcase, CalendarClock, Check, Copy, Eye, EyeOff, KanbanSquare, KeyRound, ListTodo, Trash2, UserRound, Users } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Briefcase, CalendarClock, Check, Copy, Eye, EyeOff, Inbox, KanbanSquare, KeyRound, ListTodo, Trash2, UserRound, Users } from 'lucide-react';
 import { api, type Client, type ClientApplication, type ClientStatus, type ClientTask } from '../api';
 import { useAuth } from '../auth';
 import { Empty, Modal, PageSkeleton, STAGE_META, fmtDate, timeAgo, useConfirm, useToast } from '../components/ui';
@@ -9,11 +9,12 @@ import { ClientTasks, TASK_STATUS, PRIORITY } from '../components/client/ClientT
 import { ClientApps } from '../components/client/ClientApps';
 import { CLIENT_STATUS, ClientAvatar, LoginFields, StaffPicker, StaffStack, makePassword, suggestUsername, useStaffList } from './Clients';
 
-export type ClientTab = 'overview' | 'bio' | 'tasks' | 'applications';
+export type ClientTab = 'overview' | 'bio' | 'tasks' | 'backlog' | 'applications';
 const TABS: { id: ClientTab; label: string; icon: typeof Eye }[] = [
   { id: 'overview', label: 'Overview', icon: Eye },
   { id: 'bio', label: 'Bio', icon: UserRound },
   { id: 'tasks', label: 'Tasks', icon: ListTodo },
+  { id: 'backlog', label: 'Backlog', icon: Inbox },
   { id: 'applications', label: 'Applications', icon: KanbanSquare },
 ];
 
@@ -47,6 +48,7 @@ export default function ClientDashboard() {
           >
             <Icon size={15} /> {label}
             {t === 'bio' && client.summary.needsInput > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 font-mono text-[10px] text-amber-300">{client.summary.needsInput}</span>}
+            {t === 'backlog' && client.summary.backlog > 0 && <span className="rounded-full bg-white/[0.07] px-1.5 font-mono text-[10px] text-zinc-300">{client.summary.backlog}</span>}
             {t === 'tasks' && client.summary.open > 0 && <span className="rounded-full bg-white/[0.07] px-1.5 font-mono text-[10px] text-zinc-300">{client.summary.open}</span>}
           </NavLink>
         ))}
@@ -54,7 +56,8 @@ export default function ClientDashboard() {
 
       {tab === 'overview' && <Overview client={client} base={base} isClient={isClient} />}
       {tab === 'bio' && <ClientBio client={client} isClient={isClient} onChange={setClient} />}
-      {tab === 'tasks' && <ClientTasks client={client} isClient={isClient} onChanged={reload} />}
+      {tab === 'tasks' && <ClientTasks key="board" client={client} isClient={isClient} onChanged={reload} />}
+      {tab === 'backlog' && <ClientTasks key="backlog" mode="backlog" client={client} isClient={isClient} onChanged={reload} />}
       {tab === 'applications' && <ClientApps client={client} isClient={isClient} onChanged={reload} />}
     </>
   );
