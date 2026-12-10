@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { db, save } from './db.js';
 import { uid } from './seed.js';
 import type { Activity, Track, User } from './types.js';
+import { seal } from './vault.js';
 
 const COOKIE = 'jh_session';
 const MAX_AGE_DAYS = 30;
@@ -81,8 +82,8 @@ export function log(req: Request, action: string, detail: string, track?: Track)
   save();
 }
 
-const validUsername = (s: unknown) => typeof s === 'string' && /^[a-z0-9_.-]{3,32}$/i.test(s);
-const validPassword = (s: unknown) => typeof s === 'string' && s.length >= 8;
+export const validUsername = (s: unknown) => typeof s === 'string' && /^[a-z0-9_.-]{3,32}$/i.test(s);
+export const validPassword = (s: unknown) => typeof s === 'string' && s.length >= 8;
 
 export function createUser(name: string, username: string, password: string, role: User['role']): User {
   const user: User = { id: uid(), name: name.trim() || username, username: username.toLowerCase(), role, ...hashPassword(password), createdAt: new Date().toISOString() };
@@ -112,7 +113,7 @@ export function authRoutes(app: import('express').Express) {
   });
 
   /* Client invites: the link the owner shares (/join/<code>) lets a client create their own sign-in. */
-  const inviteFor = (code: unknown) => (typeof code === 'string' && code.length >= 16 ? db.clients.find((c) => c.inviteCode && safeEqual(c.inviteCode, code)) : undefined);
+  const inviteFor = (code: unknown) => (typeof code === 'string' && code.length >= 8 ? db.clients.find((c) => c.inviteCode && safeEqual(c.inviteCode, code)) : undefined);
 
   app.get('/api/auth/invite/:code', (req, res) => {
     const client = inviteFor(req.params.code);
@@ -129,6 +130,7 @@ export function authRoutes(app: import('express').Express) {
     if (!validPassword(password)) return res.status(400).json({ error: 'Password must be at least 8 characters' });
     const user = createUser(String(name || client.profile.fullName || client.name), username, password, 'client');
     user.clientId = client.id;
+    user.shownPassword = seal(password);
     client.inviteCode = null;
     save();
     startSession(res, user);
@@ -160,6 +162,7 @@ export function authRoutes(app: import('express').Express) {
     if (!verify(req.user!, String(current ?? ''))) return res.status(400).json({ error: 'Current password is wrong' });
     if (!validPassword(next)) return res.status(400).json({ error: 'New password must be at least 8 characters' });
     Object.assign(req.user!, hashPassword(next));
+    if (req.user!.role === 'client') req.user!.shownPassword = seal(next);
     save();
     res.json({ ok: true });
   });

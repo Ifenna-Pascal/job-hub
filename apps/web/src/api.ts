@@ -92,7 +92,7 @@ export interface ClientSummary { open: number; inReview: number; overdue: number
 export interface Client {
   id: string; name: string; status: ClientStatus; staffIds: string[]; profile: Record<ClientProfileKey, string>; bio: string;
   fields: ClientField[]; docs: ClientDoc[]; inviteCode: string | null; createdAt: string; updatedAt: string;
-  hasLogin: boolean; staff: { id: string; name: string }[]; summary: ClientSummary;
+  hasLogin: boolean; login: { username: string; password: string | null } | null; staff: { id: string; name: string }[]; summary: ClientSummary;
 }
 export type ClientTaskStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done';
 export const CLIENT_TASK_STATUSES: ClientTaskStatus[] = ['backlog', 'todo', 'in_progress', 'in_review', 'done'];
@@ -154,9 +154,10 @@ export const api = {
   join: (b: { code: string; name: string; username: string; password: string }) => send<{ user: User }>('POST', '/api/auth/join', b),
   clients: () => req<Client[]>('/api/clients'),
   client: (id: string) => req<Client>(`/api/clients/${id}`),
-  addClient: (b: { name: string; profile?: Partial<Record<ClientProfileKey, string>>; staffIds?: string[] }) => send<Client>('POST', '/api/clients', b),
+  addClient: (b: { name: string; profile?: Partial<Record<ClientProfileKey, string>>; staffIds?: string[]; username?: string; password?: string }) => send<Client>('POST', '/api/clients', b),
   saveClient: (id: string, b: Partial<Pick<Client, 'name' | 'status' | 'profile' | 'bio' | 'fields' | 'staffIds'>>) => send<Client>('PUT', `/api/clients/${id}`, b),
   deleteClient: (id: string) => send('DELETE', `/api/clients/${id}`),
+  setClientLogin: (id: string, b: { username?: string; password?: string }) => send<Client>('PUT', `/api/clients/${id}/login`, b),
   clientInvite: (id: string) => send<{ code: string }>('POST', `/api/clients/${id}/invite`),
   uploadClientDoc: (id: string, file: File, label: string) => {
     const fd = new FormData();

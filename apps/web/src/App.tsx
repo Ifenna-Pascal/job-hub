@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import {
-  Activity as ActivityIcon, Briefcase, Eye, Globe, KanbanSquare, LayoutDashboard, Library, ListChecks, ListTodo, LogOut, Menu, Moon, Radar, Settings as SettingsIcon, Sun, UserRound, Users, Wallet, X,
+  Activity as ActivityIcon, Briefcase, Eye, Globe, KanbanSquare, KeyRound, LayoutDashboard, Library, ListChecks, ListTodo, LogOut, Menu, Moon, Radar, Settings as SettingsIcon, Sun, UserRound, Users, Wallet, X,
 } from 'lucide-react';
 import { api, TRACKS, type Client, type Track } from './api';
 import { useAuth } from './auth';
-import { TRACK_META, trackPath } from './components/ui';
+import { Field, Modal, TRACK_META, trackPath, useToast } from './components/ui';
 import Overview from './pages/Overview';
 import InfoBank from './pages/InfoBank';
 import Sites from './pages/Sites';
@@ -67,15 +67,40 @@ function useSidebarClients() {
 
 function UserBox() {
   const { user, signOut } = useAuth();
+  const [pw, setPw] = useState(false);
   return (
+    <>
     <div className="mt-4 flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-2.5">
       <div className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.07] text-xs font-semibold text-zinc-200">{user.name.slice(0, 1).toUpperCase()}</div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-zinc-100">{user.name}</p>
         <p className="text-[11px] text-zinc-500 capitalize">{user.role === 'assistant' ? 'Staff' : user.role}</p>
       </div>
+      {user.role === 'client' && <button className="btn-ghost px-2" title="Change password" onClick={() => setPw(true)}><KeyRound size={15} /></button>}
       <button className="btn-ghost px-2" title="Sign out" onClick={signOut}><LogOut size={15} /></button>
     </div>
+    {pw && <PasswordModal onClose={() => setPw(false)} />}
+    </>
+  );
+}
+
+function PasswordModal({ onClose }: { onClose: () => void }) {
+  const toast = useToast();
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await api.changePassword(cur, next); toast('Password changed'); onClose(); }
+    catch (e) { toast((e as Error).message, 'err'); setBusy(false); }
+  };
+  return (
+    <Modal title="Change your password" onClose={onClose} footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !cur || next.length < 8} onClick={save}>{busy ? 'Saving…' : 'Change password'}</button></>}>
+      <div className="space-y-4">
+        <Field label="Current password"><input autoFocus className="input" type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" /></Field>
+        <Field label="New password"><input className="input" type="password" value={next} onChange={(e) => setNext(e.target.value)} placeholder="At least 8 characters" autoComplete="new-password" /></Field>
+      </div>
+    </Modal>
   );
 }
 

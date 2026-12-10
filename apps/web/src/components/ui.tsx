@@ -92,7 +92,7 @@ function ConfirmDialog({ title, message, confirmLabel, cancelLabel, danger, onCl
             <button className="btn-outline" onClick={() => onClose(false)}>{cancelLabel ?? 'Cancel'}</button>
             <button
               ref={okRef}
-              className={danger ? "btn bg-rose-500 text-white hover:bg-rose-400" : "btn-primary"}
+              className={danger ? "btn bg-rose-500 text-[#fff] hover:bg-rose-400" : "btn-primary"}
               onClick={() => onClose(true)}
             >
               {confirmLabel ?? (danger ? 'Delete' : 'Confirm')}

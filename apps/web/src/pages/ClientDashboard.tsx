@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Briefcase, CalendarClock, Check, Copy, Eye, KanbanSquare, Link2, ListTodo, Trash2, UserRound, Users } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Briefcase, CalendarClock, Check, Copy, Eye, EyeOff, KanbanSquare, KeyRound, ListTodo, Trash2, UserRound, Users } from 'lucide-react';
 import { api, type Client, type ClientApplication, type ClientStatus, type ClientTask } from '../api';
 import { useAuth } from '../auth';
 import { Empty, Modal, PageSkeleton, STAGE_META, fmtDate, timeAgo, useConfirm, useToast } from '../components/ui';
 import { ClientBio } from '../components/client/ClientBio';
 import { ClientTasks, TASK_STATUS, PRIORITY } from '../components/client/ClientTasks';
 import { ClientApps } from '../components/client/ClientApps';
-import { CLIENT_STATUS, ClientAvatar, StaffPicker, StaffStack, useStaffList } from './Clients';
+import { CLIENT_STATUS, ClientAvatar, LoginFields, StaffPicker, StaffStack, makePassword, suggestUsername, useStaffList } from './Clients';
 
 export type ClientTab = 'overview' | 'bio' | 'tasks' | 'applications';
 const TABS: { id: ClientTab; label: string; icon: typeof Eye }[] = [
@@ -67,14 +67,9 @@ function Header({ client, isClient, onChange }: { client: Client; isClient: bool
   const confirm = useConfirm();
   const navigate = useNavigate();
   const [team, setTeam] = useState(false);
-  const [invite, setInvite] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState(false);
 
   const setStatus = async (status: ClientStatus) => onChange(await api.saveClient(client.id, { status }));
-  const makeInvite = async () => {
-    if (client.hasLogin && !(await confirm({ title: `${client.name} already has a sign-in`, message: 'A new link lets them create another one. Only do this if they lost access.', confirmLabel: 'Create link' }))) return;
-    const { code } = await api.clientInvite(client.id);
-    setInvite(`${location.origin}/join/${code}`);
-  };
   const remove = async () => {
     if (!(await confirm({ title: `Remove ${client.name}?`, message: 'Their bio, documents, tasks, applications and sign-in are deleted for good.', confirmLabel: 'Remove client', danger: true }))) return;
     await api.deleteClient(client.id);
@@ -111,17 +106,17 @@ function Header({ client, isClient, onChange }: { client: Client; isClient: bool
             <button className="flex items-center gap-2 rounded-xl border border-white/[0.07] px-3 py-1.5 transition hover:border-white/[0.14] disabled:pointer-events-none" disabled={!owner} onClick={() => setTeam(true)} title={owner ? 'Assign staff' : 'Your team'}>
               <StaffStack staff={client.staff} />
             </button>
-            {owner && <button className="btn-outline" onClick={makeInvite}><Link2 size={15} /> {client.hasLogin ? 'New sign-in link' : 'Invite client'}</button>}
+            {!isClient && <button className="btn-outline" onClick={() => setSignIn(true)}><KeyRound size={15} /> Sign-in details</button>}
             {owner && <button className="btn-ghost px-2 hover:text-rose-300" onClick={remove} aria-label="Remove client" title="Remove client"><Trash2 size={16} /></button>}
           </div>
         </div>
         {!isClient && !client.hasLogin && (
-          <p className="relative mt-4 flex items-center gap-2 text-xs text-zinc-500"><AlertCircle size={13} /> {client.name} can’t sign in yet. {owner ? 'Use “Invite client” to send them their sign-up link.' : 'The owner can send them an invite link.'}</p>
+          <p className="relative mt-4 flex items-center gap-2 text-xs text-zinc-500"><AlertCircle size={13} /> {client.name} can’t sign in yet. Use “Sign-in details” to give them a username and password.</p>
         )}
       </div>
 
       {team && <TeamModal client={client} onClose={() => setTeam(false)} onSaved={onChange} />}
-      {invite && <InviteModal link={invite} name={client.name} onClose={() => setInvite(null)} />}
+      {signIn && <SignInModal client={client} owner={owner} onSaved={onChange} onClose={() => setSignIn(false)} />}
     </div>
   );
 }
@@ -139,17 +134,74 @@ function TeamModal({ client, onClose, onSaved }: { client: Client; onClose: () =
   );
 }
 
-function InviteModal({ link, name, onClose }: { link: string; name: string; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1800); };
+/** The client's username and password: you and their staff can look them up, change them, or share them. */
+function SignInModal({ client, owner, onSaved, onClose }: { client: Client; owner: boolean; onSaved: (c: Client) => void; onClose: () => void }) {
+  const toast = useToast();
+  const login = client.login;
+  const [editing, setEditing] = useState(!login);
+  const [form, setForm] = useState({ username: login?.username ?? suggestUsername(client.profile.fullName || client.name), password: login ? '' : makePassword() });
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [invite, setInvite] = useState<string | null>(null);
+  const address = location.origin;
+  const message = login ? `Hi ${client.profile.fullName.split(' ')[0] || client.name}, here is your Job Hub sign-in:\n${address}\nUsername: ${login.username}\nPassword: ${login.password ?? ''}\nYou can change your password after you sign in.` : '';
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      onSaved(await api.setClientLogin(client.id, { username: form.username, ...(form.password ? { password: form.password } : {}) }));
+      toast(login ? 'Sign-in updated' : 'Sign-in created');
+      setEditing(false);
+      setShow(true);
+    } catch (e) { toast((e as Error).message, 'err'); }
+    finally { setBusy(false); }
+  };
+  const makeInvite = async () => { const { code } = await api.clientInvite(client.id); setInvite(`${address}/join/${code}`); };
+
   return (
-    <Modal title={`Invite ${name}`} onClose={onClose} footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
-      <p className="mb-4 text-sm text-zinc-400">Send {name} this link. They choose their own username and password, then see only their own dashboard: their bio, their tasks and their applications. The link works once.</p>
-      <div className="flex items-center gap-2 rounded-xl bg-black/30 p-2 ring-1 ring-white/[0.08]">
-        <code className="min-w-0 flex-1 truncate px-2 font-mono text-xs text-zinc-300">{link}</code>
-        <button className="btn-outline py-1.5 text-xs" onClick={copy}>{copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copied' : 'Copy'}</button>
-      </div>
+    <Modal
+      title={`${client.name}’s sign-in`}
+      onClose={onClose}
+      footer={editing
+        ? <>{login && <button className="btn-ghost" onClick={() => setEditing(false)}>Cancel</button>}<button className="btn-primary" disabled={busy || form.username.length < 3 || (!login && form.password.length < 8)} onClick={save}>{busy ? 'Saving…' : login ? 'Save' : 'Create sign-in'}</button></>
+        : <><button className="btn-ghost mr-auto" onClick={() => { setForm({ username: login!.username, password: '' }); setEditing(true); }}>Change</button><button className="btn-primary" onClick={onClose}>Done</button></>}
+    >
+      {editing ? (
+        <>
+          <p className="mb-4 text-sm text-zinc-400">{login ? 'Change their username, or give them a new password. A new password signs them out everywhere.' : `${client.name} can’t sign in yet. Give them a username and password.`}</p>
+          <LoginFields username={form.username} password={form.password} onChange={setForm} passwordLabel={login ? 'New password' : 'Password'} optionalPassword={!!login} />
+          {!login && owner && (
+            <div className="mt-5 border-t border-white/[0.06] pt-4">
+              <p className="text-xs text-zinc-500">Or let them choose their own: <button className="text-zinc-300 underline underline-offset-4 hover:text-white" onClick={makeInvite}>make a sign-up link</button></p>
+              {invite && <CopyRow value={invite} className="mt-2" />}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="mb-4 text-sm text-zinc-400">Only you and {client.name}’s staff can see this. If they change their password, it updates here.</p>
+          <div className="space-y-2">
+            <CopyRow label="Address" value={address} />
+            <CopyRow label="Username" value={login!.username} />
+            <CopyRow label="Password" value={login!.password ?? ''} secret={!show} onToggle={() => setShow(!show)} empty="Not available: set a new one with Change" />
+          </div>
+          {login!.password && <button className="btn-outline mt-4 w-full" onClick={async () => { await navigator.clipboard.writeText(message); toast('Sign-in message copied'); }}><Copy size={14} /> Copy a message to send them</button>}
+        </>
+      )}
     </Modal>
+  );
+}
+
+function CopyRow({ label, value, secret, onToggle, empty, className = '' }: { label?: string; value: string; secret?: boolean; onToggle?: () => void; empty?: string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => { await navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  return (
+    <div className={`flex items-center gap-2 rounded-xl bg-black/30 p-1.5 pl-3 ring-1 ring-white/[0.08] ${className}`}>
+      {label && <span className="w-20 shrink-0 text-[11px] tracking-[0.06em] text-zinc-500 uppercase">{label}</span>}
+      <code className="min-w-0 flex-1 truncate font-mono text-sm text-zinc-200">{!value ? <span className="font-sans text-xs text-zinc-500">{empty}</span> : secret ? '•'.repeat(Math.min(value.length, 14)) : value}</code>
+      {onToggle && value && <button className="btn-ghost px-2" onClick={onToggle} title={secret ? 'Show' : 'Hide'}>{secret ? <Eye size={14} /> : <EyeOff size={14} />}</button>}
+      {value && <button className="btn-ghost px-2" onClick={copy} title="Copy">{copied ? <Check size={14} className="text-emerald-300" /> : <Copy size={14} />}</button>}
+    </div>
   );
 }
 

@@ -175,6 +175,8 @@ export interface User {
   /** assistant = staff. A client user sees only their own client dashboard. */
   role: 'owner' | 'assistant' | 'client';
   clientId?: string;
+  /** Client sign-ins only: the password, encrypted, so the owner and the client's staff can look it up. */
+  shownPassword?: string;
   salt: string;
   hash: string;
   createdAt: string;
@@ -263,6 +265,8 @@ export interface DB {
   version: 2;
   /** One-time data changes already applied (see db.ts backfill). */
   migrations: string[];
+  /** Key that encrypts client passwords at rest (CLIENT_PASSWORD_KEY on the host overrides it). */
+  vaultKey?: string;
   users: User[];
   sessions: Record<string, { userId: string; createdAt: string }>;
   banks: Record<Track, Bank>;

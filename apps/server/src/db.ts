@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,6 +124,7 @@ function backfill(d: DB): DB {
   d.clients ??= [];
   d.clientTasks ??= [];
   d.clientApps ??= [];
+  d.vaultKey ??= randomBytes(32).toString('hex');
   d.ownerReminderDay ??= '';
   d.migrations ??= [];
   if (!d.migrations.includes('software-track-v1')) { toSoftwareTrack(d); d.migrations.push('software-track-v1'); }

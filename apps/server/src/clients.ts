@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { db, dropFile, save, storeFile, UPLOAD_DIR } from './db.js';
-import { log } from './auth.js';
+import { createUser, hashPassword, log, validPassword, validUsername } from './auth.js';
+import { seal, shortCode, unseal } from './vault.js';
 import { fileText } from './ai.js';
 import { uid } from './seed.js';
 import {
@@ -52,6 +53,16 @@ const ownerOnly = (req: Request, res: Response) => {
   return false;
 };
 
+const loginOf = (c: Client) => db.users.find((x) => x.role === 'client' && x.clientId === c.id);
+
+/** Check a username/password pair for a client sign-in; returns an error message or null. */
+function loginError(username: unknown, password: unknown, except?: string) {
+  if (!validUsername(username)) return 'Username: 3–32 letters, numbers, . _ -';
+  if (db.users.some((x) => x.id !== except && x.username === String(username).toLowerCase())) return 'That username is taken';
+  if (password !== undefined && !validPassword(password)) return 'Password must be at least 8 characters';
+  return null;
+}
+
 /** What a user may see of a client (the invite code is the owner's). */
 function view(c: Client, u: User) {
   const staff = c.staffIds.map((id) => db.users.find((x) => x.id === id)).filter((x): x is User => !!x).map((x) => ({ id: x.id, name: x.name }));
@@ -61,7 +72,9 @@ function view(c: Client, u: User) {
   return {
     ...c,
     inviteCode: u.role === 'owner' ? c.inviteCode : null,
-    hasLogin: db.users.some((x) => x.clientId === c.id),
+    hasLogin: !!loginOf(c),
+    // The client's sign-in, for the owner and the client's staff (never sent to the client themselves).
+    login: isStaff(u) && loginOf(c) ? { username: loginOf(c)!.username, password: unseal(loginOf(c)!.shownPassword) } : null,
     staff,
     summary: {
       open: tasks.filter((t) => t.status !== 'done').length,
@@ -99,6 +112,8 @@ export function clientRoutes(app: Express) {
     const b = req.body ?? {};
     const name = str(b.name, 120).trim();
     if (!name) return res.status(400).json({ error: 'Give the client a name' });
+    const wantsLogin = !!(b.username || b.password);
+    if (wantsLogin) { const err = loginError(b.username, String(b.password ?? '')); if (err) return res.status(400).json({ error: err }); }
     const profile = Object.fromEntries(CLIENT_PROFILE_KEYS.map((k) => [k, str(b.profile?.[k], 500)])) as Client['profile'];
     profile.fullName ||= name;
     const c: Client = {
@@ -109,6 +124,11 @@ export function clientRoutes(app: Express) {
       docs: [], inviteCode: null, createdAt: now(), updatedAt: now(),
     };
     db.clients.push(c);
+    if (wantsLogin) {
+      const login = createUser(profile.fullName, String(b.username), String(b.password), 'client');
+      login.clientId = c.id;
+      login.shownPassword = seal(String(b.password));
+    }
     save();
     log(req, 'Onboarded client', c.name);
     res.json(view(c, req.user!));
@@ -172,11 +192,40 @@ export function clientRoutes(app: Express) {
     res.json({ ok: true });
   });
 
+  /** Set or change the client's username and password (the owner and the client's staff). Their other sessions end on a password change. */
+  app.put('/api/clients/:id/login', (req, res) => {
+    const c = access(req, res, req.params.id, true); if (!c) return;
+    const b = req.body ?? {};
+    const login = loginOf(c);
+    const username = b.username ?? login?.username;
+    const password = b.password || undefined;
+    if (!login && !password) return res.status(400).json({ error: 'Give them a password' });
+    const err = loginError(username, password, login?.id);
+    if (err) return res.status(400).json({ error: err });
+    if (!login) {
+      const u = createUser(c.profile.fullName || c.name, String(username), String(password), 'client');
+      u.clientId = c.id;
+      u.shownPassword = seal(String(password));
+      c.inviteCode = null;
+      log(req, 'Created client sign-in', c.name);
+    } else {
+      login.username = String(username).toLowerCase();
+      if (password) {
+        Object.assign(login, hashPassword(password));
+        login.shownPassword = seal(password);
+        for (const [t, s] of Object.entries(db.sessions)) if (s.userId === login.id) delete db.sessions[t];
+      }
+      log(req, 'Changed client sign-in', c.name);
+    }
+    save();
+    res.json(view(c, req.user!));
+  });
+
   /** A fresh sign-up link for the client (any older link stops working). */
   app.post('/api/clients/:id/invite', (req, res) => {
     if (!ownerOnly(req, res)) return;
     const c = access(req, res, req.params.id); if (!c) return;
-    c.inviteCode = randomBytes(18).toString('base64url');
+    c.inviteCode = shortCode();
     save();
     log(req, 'Created client invite', c.name);
     res.json({ code: c.inviteCode });

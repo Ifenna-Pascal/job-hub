@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, CalendarClock, Check, Eye, KanbanSquare, Plus, Search, UserPlus, Users } from 'lucide-react';
+import { AlertCircle, CalendarClock, Check, Eye, KanbanSquare, KeyRound, Plus, RefreshCw, Search, UserPlus, Users } from 'lucide-react';
 import { api, type Client, type ClientStatus, type User } from '../api';
 import { useAuth } from '../auth';
 import { Empty, Field, Modal, PageHeader, PageSkeleton, Tabs, timeAgo, useToast } from '../components/ui';
@@ -130,6 +130,34 @@ const Stat = ({ n, label }: { n: number; label: string }) => (
   </div>
 );
 
+/** "Ada Okafor" -> "ada.okafor" */
+export const suggestUsername = (name: string) => name.trim().toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s.]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).join('.').slice(0, 32);
+
+/** An easy-to-read random password, e.g. "kq7m-hx3t-p9wd". */
+export function makePassword() {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const r = crypto.getRandomValues(new Uint8Array(12));
+  const s = [...r].map((b) => abc[b % abc.length]).join('');
+  return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`;
+}
+
+/** Username + password inputs, with a button that makes a password. */
+export function LoginFields({ username, password, onChange, passwordLabel = 'Password', optionalPassword }: {
+  username: string; password: string; onChange: (v: { username: string; password: string }) => void; passwordLabel?: string; optionalPassword?: boolean;
+}) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="Username"><input className="input font-mono" value={username} onChange={(e) => onChange({ username: e.target.value.toLowerCase().replace(/\s/g, ''), password })} autoComplete="off" /></Field>
+      <Field label={passwordLabel}>
+        <div className="flex gap-2">
+          <input className="input min-w-0 flex-1 font-mono" value={password} onChange={(e) => onChange({ username, password: e.target.value })} placeholder={optionalPassword ? 'Leave blank to keep it' : 'At least 8 characters'} autoComplete="off" />
+          <button type="button" className="btn-outline shrink-0 px-2.5" title="Make a password" onClick={() => onChange({ username, password: makePassword() })}><RefreshCw size={14} /></button>
+        </div>
+      </Field>
+    </div>
+  );
+}
+
 /** Staff (assistant accounts) to pick from, for the owner. */
 export function useStaffList(enabled: boolean) {
   const [staff, setStaff] = useState<User[]>([]);
@@ -166,14 +194,17 @@ function OnboardModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const staff = useStaffList(true);
   const [f, setF] = useState({ name: '', email: '', phone: '', location: '', headline: '', targetRoles: '' });
   const [staffIds, setStaffIds] = useState<string[]>([]);
+  const [login, setLogin] = useState({ username: '', password: makePassword() });
+  const [userTouched, setUserTouched] = useState(false);
   const [busy, setBusy] = useState(false);
+  const username = userTouched ? login.username : suggestUsername(f.name);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   const create = async () => {
     setBusy(true);
     try {
       const { name, ...profile } = f;
-      const c = await api.addClient({ name: name.trim(), profile: { ...profile, fullName: name.trim() }, staffIds });
+      const c = await api.addClient({ name: name.trim(), profile: { ...profile, fullName: name.trim() }, staffIds, username, password: login.password });
       onCreated(c);
       toast(`${c.name} onboarded`);
       navigate(`/clients/${c.id}/bio`);
@@ -185,9 +216,9 @@ function OnboardModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
       title="Onboard a client"
       onClose={onClose}
       wide
-      footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !f.name.trim()} onClick={create}><Plus size={15} /> {busy ? 'Creating…' : 'Create client'}</button></>}
+      footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !f.name.trim() || username.length < 3 || login.password.length < 8} onClick={create}><Plus size={15} /> {busy ? 'Creating…' : 'Create client'}</button></>}
     >
-      <p className="mb-4 text-sm text-zinc-400">Start with the basics. You can add their full bio, documents and the details you need from them next, then send them an invite link.</p>
+      <p className="mb-4 text-sm text-zinc-400">Start with the basics. You can add their full bio, documents and the details you need from them next, then send them their username and password.</p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Client name" className="sm:col-span-2"><input autoFocus className="input" value={f.name} onChange={set('name')} placeholder="e.g. Ada Okafor" /></Field>
         <Field label="Email"><input className="input" type="email" value={f.email} onChange={set('email')} /></Field>
@@ -196,6 +227,9 @@ function OnboardModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
         <Field label="Target roles"><input className="input" value={f.targetRoles} onChange={set('targetRoles')} placeholder="e.g. Product designer, UX lead" /></Field>
         <Field label="Headline" className="sm:col-span-2"><input className="input" value={f.headline} onChange={set('headline')} placeholder="One line about them" /></Field>
       </div>
+      <p className="label mt-5 flex items-center gap-1.5"><KeyRound size={13} /> Their sign-in</p>
+      <LoginFields username={username} password={login.password} onChange={(v) => { setUserTouched(true); setLogin(v); }} />
+      <p className="mt-2 text-xs text-zinc-500">You and their staff can look these up any time. They can change the password after signing in.</p>
       <p className="label mt-5 flex items-center gap-1.5"><KanbanSquare size={13} /> Staff on this client</p>
       <StaffPicker staff={staff} value={staffIds} onChange={setStaffIds} />
     </Modal>
