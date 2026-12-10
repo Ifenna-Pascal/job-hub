@@ -124,6 +124,7 @@ function backfill(d: DB): DB {
   d.clients ??= [];
   d.clientTasks ??= [];
   for (const t of d.clientTasks) t.links ??= [];
+  for (const a of d.clientApps) if (a.track === undefined) a.track = (a.jobId && d.jobs[a.jobId]?.tracks?.[0]) || null;
   d.clientApps ??= [];
   d.vaultKey ??= randomBytes(32).toString('hex');
   d.ownerReminderDay ??= '';

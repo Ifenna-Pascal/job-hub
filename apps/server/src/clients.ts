@@ -9,8 +9,8 @@ import { seal, shortCode, unseal } from './vault.js';
 import { fileText } from './ai.js';
 import { uid } from './seed.js';
 import {
-  CLIENT_PROFILE_KEYS, CLIENT_TASK_STATUSES, STAGES,
-  type Client, type ClientApplication, type ClientField, type ClientTask, type ClientTaskStatus, type Priority, type Stage, type TaskLink, type User } from './types.js';
+  CLIENT_PROFILE_KEYS, CLIENT_TASK_STATUSES, STAGES, TRACKS,
+  type Client, type ClientApplication, type ClientField, type ClientTask, type ClientTaskStatus, type Priority, type Stage, type TaskLink, type Track, type User } from './types.js';
 
 const now = () => new Date().toISOString();
 const str = (v: unknown, max = 5000) => String(v ?? '').slice(0, max);
@@ -367,6 +367,15 @@ export function clientRoutes(app: Express) {
 
   /* ---------- applications ---------- */
 
+  /** Client applications on one track's Applications page, for your team (each with the client's name). */
+  app.get('/api/client-apps', (req, res) => {
+    if (!isStaff(req.user!)) return res.status(403).json({ error: 'Only your team can see this' });
+    const track = TRACKS.includes(req.query.track as Track) ? (req.query.track as Track) : null;
+    const mine = db.clients.filter((c) => canSee(req.user!, c));
+    res.json(db.clientApps.filter((a) => (!track || a.track === track) && mine.some((c) => c.id === a.clientId))
+      .map((a) => ({ ...a, clientName: mine.find((c) => c.id === a.clientId)!.name })));
+  });
+
   app.get('/api/clients/:id/apps', (req, res) => {
     const c = access(req, res, req.params.id); if (!c) return;
     res.json(db.clientApps.filter((a) => a.clientId === c.id));
@@ -380,6 +389,7 @@ export function clientRoutes(app: Express) {
       id: uid(), clientId: c.id, title: str(b.title, 300).trim() || 'Untitled role', company: str(b.company, 200), url: str(b.url, 1000),
       pay: str(b.pay, 100), source: str(b.source, 100), stage: 'applied',
       docId: c.docs.some((d) => d.id === b.docId) ? b.docId : null, jobId: typeof b.jobId === 'string' && db.jobs[b.jobId] ? b.jobId : null,
+      track: TRACKS.includes(b.track) ? b.track : (typeof b.jobId === 'string' && db.jobs[b.jobId]?.tracks[0]) || null,
       appliedAt: at, followUpAt: isDate(b.followUpAt) ? b.followUpAt : null, notes: str(b.notes, 20000),
       history: [{ stage: 'applied', at, by: req.user!.name }], createdBy: req.user!.name, updatedAt: now(),
     };
@@ -404,6 +414,7 @@ export function clientRoutes(app: Express) {
     for (const k of ['title', 'company', 'url', 'pay', 'source', 'notes'] as const) if (typeof b[k] === 'string') a[k] = str(b[k], k === 'notes' ? 20000 : 1000);
     if ('followUpAt' in b) a.followUpAt = isDate(b.followUpAt) ? b.followUpAt : null;
     if ('docId' in b) a.docId = c.docs.some((d) => d.id === b.docId) ? b.docId : null;
+    if ('track' in b) a.track = TRACKS.includes(b.track) ? b.track : null;
     if (STAGES.includes(b.stage) && b.stage !== a.stage) {
       log(req, 'Moved client application', `${c.name}: ${a.title} → ${b.stage}`);
       a.stage = b.stage as Stage;

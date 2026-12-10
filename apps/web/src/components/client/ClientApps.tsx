@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Bell, CalendarClock, ExternalLink, FileText, KanbanSquare, List, Plus, Search, Trash2 } from 'lucide-react';
-import { api, STAGES, type Client, type ClientApplication, type Stage } from '../../api';
-import { Empty, Field, Modal, PageSkeleton, STAGE_META, Tabs, fmtDate, timeAgo, today, useConfirm, useToast } from '../ui';
+import { api, STAGES, TRACKS, type Client, type ClientApplication, type Stage, type Track } from '../../api';
+import { Empty, Field, Modal, PageSkeleton, STAGE_META, TRACK_META, Tabs, fmtDate, timeAgo, today, useConfirm, useToast } from '../ui';
 
 const BOARD: Stage[] = ['applied', 'assessment', 'interview', 'offer'];
 const isDue = (a: ClientApplication) => !!a.followUpAt && a.followUpAt <= today() && BOARD.slice(0, 3).includes(a.stage);
@@ -14,7 +15,9 @@ export function ClientApps({ client, isClient, onChanged }: { client: Client; is
   const [view, setView] = useState<'board' | 'list'>('board');
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [openId, setOpenIdRaw] = useState<string | null>(params.get('app'));
+  const setOpenId = (id: string | null) => { setOpenIdRaw(id); if (!id && params.has('app')) { params.delete('app'); setParams(params, { replace: true }); } };
   const [dragOver, setDragOver] = useState<Stage | null>(null);
 
   useEffect(() => { api.clientApps(client.id).then(setApps); }, [client.id]);
@@ -154,13 +157,13 @@ function AddModal({ client, onClose, onSaved }: { client: Client; onClose: () =>
   const toast = useToast();
   const [f, setF] = useState({
     title: '', company: '', url: '', pay: '', source: '', docId: client.docs[0]?.id ?? '', appliedAt: today(),
-    followUpAt: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), notes: '',
+    followUpAt: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10), notes: '', track: '' as Track | '',
   });
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const save = async () => {
     setBusy(true);
-    try { onSaved(await api.addClientApp(client.id, { ...f, docId: f.docId || null, followUpAt: f.followUpAt || null })); toast('Application logged'); onClose(); }
+    try { onSaved(await api.addClientApp(client.id, { ...f, docId: f.docId || null, followUpAt: f.followUpAt || null, track: f.track || null })); toast('Application logged'); onClose(); }
     catch (e) { toast((e as Error).message, 'err'); setBusy(false); }
   };
   return (
@@ -179,6 +182,7 @@ function AddModal({ client, onClose, onSaved }: { client: Client; onClose: () =>
         </Field>
         <Field label="Applied on"><input className="input" type="date" value={f.appliedAt} onChange={set('appliedAt')} /></Field>
         <Field label="Follow up on"><input className="input" type="date" value={f.followUpAt} onChange={set('followUpAt')} /></Field>
+        <Field label="Also show in" className="sm:col-span-2"><TrackSelect value={f.track} onChange={(track) => setF({ ...f, track })} /></Field>
         <Field label="Notes" className="sm:col-span-2"><textarea className="input min-h-20" value={f.notes} onChange={set('notes')} placeholder="Answers given, referral used, anything to remember…" /></Field>
       </div>
     </Modal>
@@ -228,6 +232,7 @@ function Detail({ a, client, isClient, docName, onClose, onUpdate, onDelete }: {
             </select>
           </Field>
           <Field label="Where it was found"><input className="input" defaultValue={a.source} onBlur={(e) => e.target.value !== a.source && onUpdate({ source: e.target.value })} /></Field>
+          <Field label="Also show in" className="sm:col-span-3"><TrackSelect value={a.track ?? ''} onChange={(track) => onUpdate({ track: track || null })} /></Field>
         </div>
       )}
 
@@ -251,3 +256,13 @@ function Detail({ a, client, isClient, docName, onClose, onUpdate, onDelete }: {
 }
 
 const Info = ({ k, v }: { k: string; v: string }) => <div className="rounded-xl bg-white/[0.03] px-3 py-2 ring-1 ring-white/[0.05]"><p className="text-[11px] text-zinc-500">{k}</p><p className="text-zinc-200">{v}</p></div>;
+
+/** Which of your Applications pages a client application also shows on. */
+function TrackSelect({ value, onChange }: { value: Track | ''; onChange: (t: Track | '') => void }) {
+  return (
+    <select className="input" value={value} onChange={(e) => onChange(e.target.value as Track | '')}>
+      <option value="">Only here, on the client’s page</option>
+      {TRACKS.map((t) => <option key={t} value={t}>{TRACK_META[t].label} → Applications</option>)}
+    </select>
+  );
+}

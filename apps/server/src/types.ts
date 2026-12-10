@@ -357,6 +357,8 @@ export interface ClientApplication {
   stage: Stage;
   docId: string | null; // the CV / document sent, from the client's documents
   jobId?: string | null; // the scouted job it came from
+  /** Which Applications page it also shows on (AI Jobs or Software Jobs); null = only on the client's page. */
+  track?: Track | null;
   appliedAt: string;
   followUpAt: string | null;
   notes: string;

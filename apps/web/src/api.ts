@@ -104,9 +104,11 @@ export interface ClientTask {
 }
 export interface TaskLink { id: string; label: string; url: string }
 export interface ClientApplication {
-  id: string; clientId: string; title: string; company: string; url: string; pay: string; source: string; stage: Stage; docId: string | null; jobId?: string | null;
+  id: string; clientId: string; title: string; company: string; url: string; pay: string; source: string; stage: Stage; docId: string | null; jobId?: string | null; track?: Track | null;
   appliedAt: string; followUpAt: string | null; notes: string; history: { stage: Stage; at: string; by: string }[]; createdBy: string; updatedAt: string;
 }
+/** A client application as listed on a track's Applications page. */
+export type ClientAppRow = ClientApplication & { clientName: string };
 export interface Activity { id: string; at: string; userName: string; action: string; detail: string; track?: Track }
 export interface TelegramChannel { id: string; name: string; track: Track; enabled: boolean }
 export interface Settings {
@@ -179,6 +181,7 @@ export const api = {
   deleteClientTask: (id: string) => send('DELETE', `/api/client-tasks/${id}`),
   commentClientTask: (id: string, text: string) => send<ClientTask>('POST', `/api/client-tasks/${id}/comments`, { text }),
   clientApps: (id: string) => req<ClientApplication[]>(`/api/clients/${id}/apps`),
+  trackClientApps: (track: Track) => req<ClientAppRow[]>(`/api/client-apps?track=${track}`),
   addClientApp: (id: string, b: Partial<ClientApplication> & { appliedAt?: string }) => send<ClientApplication>('POST', `/api/clients/${id}/apps`, b),
   updateClientApp: (id: string, b: Partial<ClientApplication>) => send<ClientApplication>('PUT', `/api/client-apps/${id}`, b),
   deleteClientApp: (id: string) => send('DELETE', `/api/client-apps/${id}`),

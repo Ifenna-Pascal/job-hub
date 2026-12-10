@@ -55,7 +55,7 @@ export function LogApplicationModal({ track, job, onClose, onSaved }: { track: T
         toast('Application logged');
         onSaved(a);
       } else if (mode === 'applied') {
-        await api.addClientApp(client.id, { title: form.title, company: form.company, url: form.url, pay: form.pay, source: form.source, notes: form.notes, appliedAt: form.appliedAt, followUpAt: form.followUpAt || null, docId: form.docId || null, jobId: job?.id ?? null });
+        await api.addClientApp(client.id, { title: form.title, company: form.company, url: form.url, pay: form.pay, source: form.source, notes: form.notes, appliedAt: form.appliedAt, followUpAt: form.followUpAt || null, docId: form.docId || null, jobId: job?.id ?? null, track });
         toast(`Logged for ${client.name}`);
       } else {
         const where = form.company ? ` at ${form.company}` : '';
