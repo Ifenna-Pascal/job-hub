@@ -7,7 +7,7 @@ import { Empty, Modal, PageSkeleton, STAGE_META, fmtDate, timeAgo, useConfirm, u
 import { ClientBio } from '../components/client/ClientBio';
 import { ClientTasks, TASK_STATUS, PRIORITY } from '../components/client/ClientTasks';
 import { ClientApps } from '../components/client/ClientApps';
-import { CLIENT_STATUS, ClientAvatar, LoginFields, StaffPicker, StaffStack, makePassword, suggestUsername, useStaffList } from './Clients';
+import { AssignStaffModal, CLIENT_STATUS, ClientAvatar, LoginFields, StaffLine, StaffStack, makePassword, suggestUsername } from './Clients';
 
 export type ClientTab = 'overview' | 'bio' | 'tasks' | 'backlog' | 'applications';
 const TABS: { id: ClientTab; label: string; icon: typeof Eye }[] = [
@@ -106,9 +106,9 @@ function Header({ client, isClient, onChange }: { client: Client; isClient: bool
             <p className="mt-1 text-sm text-zinc-400">{client.profile.headline || client.profile.targetRoles || (isClient ? 'Your job search workspace' : 'Add a headline in the Bio tab')}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button className="flex items-center gap-2 rounded-xl border border-white/[0.07] px-3 py-1.5 transition hover:border-white/[0.14] disabled:pointer-events-none" disabled={!owner} onClick={() => setTeam(true)} title={owner ? 'Assign staff' : 'Your team'}>
-              <StaffStack staff={client.staff} />
-            </button>
+            <div className="max-w-72 rounded-xl border border-white/[0.07] py-1 pr-1 pl-3" title={client.staff.map((s) => s.name).join(', ')}>
+              {isClient ? <StaffStack staff={client.staff} /> : <StaffLine client={client} owner={owner} onReassign={() => setTeam(true)} />}
+            </div>
             {!isClient && <button className="btn-outline" onClick={() => setSignIn(true)}><KeyRound size={15} /> Sign-in details</button>}
             {owner && <button className="btn-ghost px-2 hover:text-rose-300" onClick={remove} aria-label="Remove client" title="Remove client"><Trash2 size={16} /></button>}
           </div>
@@ -118,22 +118,9 @@ function Header({ client, isClient, onChange }: { client: Client; isClient: bool
         )}
       </div>
 
-      {team && <TeamModal client={client} onClose={() => setTeam(false)} onSaved={onChange} />}
+      {team && <AssignStaffModal client={client} onClose={() => setTeam(false)} onSaved={onChange} />}
       {signIn && <SignInModal client={client} owner={owner} onSaved={onChange} onClose={() => setSignIn(false)} />}
     </div>
-  );
-}
-
-function TeamModal({ client, onClose, onSaved }: { client: Client; onClose: () => void; onSaved: (c: Client) => void }) {
-  const staff = useStaffList(true);
-  const toast = useToast();
-  const [ids, setIds] = useState(client.staffIds);
-  const save = async () => { onSaved(await api.saveClient(client.id, { staffIds: ids })); toast('Team updated'); onClose(); };
-  return (
-    <Modal title={`Staff on ${client.name}`} onClose={onClose} footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={save}>Save</button></>}>
-      <p className="mb-4 text-sm text-zinc-400">Only you, the client and the staff ticked here can see this client. A staff member can be on several clients.</p>
-      <StaffPicker staff={staff} value={ids} onChange={setIds} />
-    </Modal>
   );
 }
 

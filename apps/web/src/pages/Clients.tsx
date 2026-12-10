@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, CalendarClock, Check, Eye, KanbanSquare, KeyRound, Plus, RefreshCw, Search, UserPlus, Users } from 'lucide-react';
+import { AlertCircle, ArrowRight, CalendarClock, Check, Eye, KanbanSquare, KeyRound, Plus, RefreshCw, Search, UserCog, UserPlus, Users } from 'lucide-react';
 import { api, type Client, type ClientStatus, type User } from '../api';
 import { useAuth } from '../auth';
 import { Empty, Field, Modal, PageHeader, PageSkeleton, Tabs, timeAgo, useToast } from '../components/ui';
@@ -40,12 +40,71 @@ export function StaffStack({ staff }: { staff: { id: string; name: string }[] })
   );
 }
 
+/** "Staff: Ada, Tunde" with a Reassign button for the owner. */
+export function StaffLine({ client, owner, onReassign, compact }: { client: Client; owner: boolean; onReassign: () => void; compact?: boolean }) {
+  const names = client.staff.map((s) => s.name);
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <StaffStack staff={client.staff} />
+      {!compact && names.length > 0 && <span className="min-w-0 truncate text-xs text-zinc-400">{names.join(', ')}</span>}
+      {owner && (
+        <button
+          type="button"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs text-violet-300 transition hover:bg-violet-500/10 hover:text-violet-200"
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); onReassign(); }}
+        >
+          <UserCog size={13} /> {names.length ? 'Reassign' : 'Assign staff'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Pick which staff work on a client; shows who is on it now and what changes. */
+export function AssignStaffModal({ client, onClose, onSaved }: { client: Client; onClose: () => void; onSaved: (c: Client) => void }) {
+  const staff = useStaffList(true);
+  const toast = useToast();
+  const [ids, setIds] = useState(client.staffIds);
+  const [busy, setBusy] = useState(false);
+  const name = (id: string) => staff.find((s) => s.id === id)?.name ?? client.staff.find((s) => s.id === id)?.name ?? 'Someone';
+  const removed = client.staffIds.filter((id) => !ids.includes(id));
+  const added = ids.filter((id) => !client.staffIds.includes(id));
+  const save = async () => {
+    setBusy(true);
+    try { onSaved(await api.saveClient(client.id, { staffIds: ids })); toast(`Staff on ${client.name} updated`); onClose(); }
+    catch (e) { toast((e as Error).message, 'err'); setBusy(false); }
+  };
+  return (
+    <Modal
+      title={`Staff on ${client.name}`}
+      onClose={onClose}
+      footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || (!removed.length && !added.length)} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}
+    >
+      <p className="label">Assigned now</p>
+      <div className="mb-5 flex flex-wrap gap-1.5">
+        {client.staff.length ? client.staff.map((s) => <span key={s.id} className="chip bg-white/[0.04] text-zinc-200 ring-white/10">{s.name}</span>) : <span className="text-sm text-zinc-500">Nobody yet</span>}
+      </div>
+      <p className="label">Choose staff</p>
+      <p className="mb-3 text-sm text-zinc-400">Tick who should work on {client.name}. Untick someone to take them off; they lose access straight away. A staff member can be on several clients.</p>
+      <StaffPicker staff={staff} value={ids} onChange={setIds} />
+      {(removed.length > 0 || added.length > 0) && (
+        <div className="mt-4 space-y-1 rounded-xl bg-violet-500/[0.06] px-3.5 py-2.5 text-sm ring-1 ring-violet-400/15">
+          {removed.length > 0 && <p className="text-zinc-300"><span className="text-rose-300">Off:</span> {removed.map(name).join(', ')}</p>}
+          {added.length > 0 && <p className="text-zinc-300"><span className="text-emerald-300">On:</span> {added.map(name).join(', ')}</p>}
+          {removed.length === 1 && added.length === 1 && <p className="flex items-center gap-1.5 text-xs text-zinc-500">{name(removed[0])} <ArrowRight size={11} /> {name(added[0])}</p>}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export default function Clients() {
   const { user } = useAuth();
   const [clients, setClients] = useState<Client[] | null>(null);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<ClientStatus | 'all'>('active');
   const [adding, setAdding] = useState(false);
+  const [reassign, setReassign] = useState<Client | null>(null);
   const owner = user.role === 'owner';
 
   useEffect(() => { api.clients().then(setClients); }, []);
@@ -83,16 +142,17 @@ export default function Clients() {
         <Empty icon={<Search size={22} />} title="No clients match">Try another filter.</Empty>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {list.map((c, i) => <ClientCard key={c.id} c={c} delay={i * 25} />)}
+          {list.map((c, i) => <ClientCard key={c.id} c={c} delay={i * 25} owner={owner} onReassign={() => setReassign(c)} />)}
         </div>
       )}
 
+      {reassign && <AssignStaffModal client={reassign} onClose={() => setReassign(null)} onSaved={(c) => setClients((l) => l?.map((x) => (x.id === c.id ? c : x)) ?? null)} />}
       {adding && <OnboardModal onClose={() => setAdding(false)} onCreated={(c) => setClients((l) => [...(l ?? []), c])} />}
     </>
   );
 }
 
-function ClientCard({ c, delay }: { c: Client; delay: number }) {
+function ClientCard({ c, delay, owner, onReassign }: { c: Client; delay: number; owner: boolean; onReassign: () => void }) {
   const s = c.summary;
   return (
     <Link to={`/clients/${c.id}`} style={{ animationDelay: `${delay}ms` }} className="card card-hover animate-rise flex flex-col p-4">
@@ -116,8 +176,8 @@ function ClientCard({ c, delay }: { c: Client; delay: number }) {
         {!s.overdue && !s.inReview && !s.needsInput && <span className="inline-flex items-center gap-1 text-zinc-500"><Check size={11} /> Nothing waiting</span>}
       </div>
       <div className="mt-auto flex items-center justify-between border-t border-white/[0.05] pt-3">
-        <StaffStack staff={c.staff} />
-        <span className="text-[11px] text-zinc-500">Updated {timeAgo(c.updatedAt)}</span>
+        <StaffLine client={c} owner={owner} onReassign={onReassign} compact />
+        <span className="shrink-0 text-[11px] text-zinc-500">Updated {timeAgo(c.updatedAt)}</span>
       </div>
     </Link>
   );

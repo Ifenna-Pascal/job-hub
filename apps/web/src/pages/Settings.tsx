@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AtSign, Bot, Building2, DatabaseBackup, Download, Upload, KeyRound, Plus, Radio, Send, Trash2, UserRound, Users } from 'lucide-react';
-import { api, TRACKS, type Ats, type Settings as SettingsData, type Track, type User } from '../api';
+import { AtSign, Bot, Building2, Check, DatabaseBackup, Download, Upload, KeyRound, Plus, Radio, Send, Trash2, UserCog, UserRound, Users } from 'lucide-react';
+import { api, TRACKS, type Ats, type Client, type Settings as SettingsData, type Track, type User } from '../api';
 import { useAuth } from '../auth';
 import { Field, Modal, PageHeader, Section, TRACK_META, Toggle, fmtDate, uid, useToast, PageSkeleton, useConfirm } from '../components/ui';
 
@@ -221,7 +221,9 @@ function TeamSection() {
   const [users, setUsers] = useState<User[]>([]);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: '', username: '', password: '' });
-  const load = () => api.users().then(setUsers);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [assigning, setAssigning] = useState<User | null>(null);
+  const load = () => { api.users().then(setUsers); api.clients().then(setClients); };
   useEffect(() => { load(); }, []);
 
   const add = async () => {
@@ -236,12 +238,23 @@ function TeamSection() {
         {users.map((u) => (
           <div key={u.id} className="flex items-center gap-3 py-2.5">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-xs font-semibold text-zinc-200">{u.name.slice(0, 1)}</span>
-            <div className="flex-1"><p className="text-sm text-zinc-100">{u.name}</p><p className="text-xs text-zinc-500">@{u.username} · since {fmtDate(u.createdAt)}</p></div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm text-zinc-100">{u.name}</p>
+              <p className="text-xs text-zinc-500">@{u.username} · since {fmtDate(u.createdAt)}</p>
+              {u.role === 'assistant' && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                  {clients.filter((c) => c.staffIds.includes(u.id)).map((c) => <span key={c.id} className="chip bg-emerald-500/10 px-2 py-0 text-[11px] text-emerald-200 ring-emerald-400/20">{c.name}</span>)}
+                  {!clients.some((c) => c.staffIds.includes(u.id)) && <span className="text-[11px] text-zinc-500">No clients</span>}
+                  <button className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-violet-300 hover:bg-violet-500/10" onClick={() => setAssigning(u)}><UserCog size={12} /> Clients</button>
+                </div>
+              )}
+            </div>
             <span className={`chip ${u.role === 'owner' ? 'bg-violet-500/10 text-violet-200 ring-violet-400/20' : 'bg-white/[0.04] text-zinc-300 ring-white/10'}`}>{u.role === 'assistant' ? 'staff' : u.role}</span>
             {u.role !== 'owner' && <button className="btn-ghost px-1.5 hover:text-rose-300" onClick={async () => { if (await confirm({ title: `Remove ${u.name}?`, message: 'They will no longer be able to sign in.', confirmLabel: 'Remove', danger: true })) { await api.removeUser(u.id); load(); } }}><Trash2 size={14} /></button>}
           </div>
         ))}
       </div>
+      {assigning && <StaffClientsModal staff={assigning} clients={clients} onClose={() => setAssigning(null)} onSaved={load} />}
       {adding && (
         <Modal title="Add a staff member" onClose={() => setAdding(false)} footer={<><button className="btn-ghost" onClick={() => setAdding(false)}>Cancel</button><button className="btn-primary" onClick={add}>Add</button></>}>
           <div className="space-y-4">
@@ -294,5 +307,46 @@ function PasswordSection() {
         }}>Update</button>
       </div>
     </Section>
+  );
+}
+
+/** Choose which clients one staff member works on (reassigning them between clients). */
+function StaffClientsModal({ staff, clients, onClose, onSaved }: { staff: User; clients: Client[]; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const before = clients.filter((c) => c.staffIds.includes(staff.id)).map((c) => c.id);
+  const [ids, setIds] = useState(before);
+  const [busy, setBusy] = useState(false);
+  const changed = clients.filter((c) => ids.includes(c.id) !== before.includes(c.id));
+  const save = async () => {
+    setBusy(true);
+    try {
+      for (const c of changed) {
+        const staffIds = ids.includes(c.id) ? [...c.staffIds, staff.id] : c.staffIds.filter((x) => x !== staff.id);
+        await api.saveClient(c.id, { staffIds });
+      }
+      toast(`${staff.name}’s clients updated`);
+      onSaved();
+      onClose();
+    } catch (e) { toast((e as Error).message, 'err'); setBusy(false); }
+  };
+  return (
+    <Modal title={`${staff.name}’s clients`} onClose={onClose} footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !changed.length} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+      <p className="mb-4 text-sm text-zinc-400">Tick the clients {staff.name} works on. Untick one to take them off it; they lose access straight away.</p>
+      {!clients.length ? <p className="text-sm text-zinc-500">No clients yet.</p> : (
+        <div className="space-y-1.5">
+          {clients.map((c) => {
+            const on = ids.includes(c.id);
+            const others = c.staff.filter((s) => s.id !== staff.id).map((s) => s.name);
+            return (
+              <button key={c.id} type="button" onClick={() => setIds(on ? ids.filter((x) => x !== c.id) : [...ids, c.id])}
+                className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${on ? 'border-violet-400/40 bg-violet-500/10' : 'border-white/[0.07] hover:border-white/[0.14]'}`}>
+                <span className="min-w-0 flex-1"><span className="block text-sm text-zinc-100">{c.name}</span><span className="text-xs text-zinc-500">{others.length ? `Also: ${others.join(', ')}` : 'No other staff'}</span></span>
+                <span className={`grid h-[18px] w-[18px] place-items-center rounded-md border ${on ? 'border-violet-400 bg-violet-500 text-[#fff]' : 'border-white/20'}`}>{on && <Check size={12} strokeWidth={3} />}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Modal>
   );
 }
