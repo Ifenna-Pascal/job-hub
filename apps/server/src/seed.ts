@@ -301,7 +301,7 @@ export function seed(): DB {
     ownerTasks: [],
     clients: [],
     clientTasks: [],
-    clientApps: [],
+    clientApps: [], images: {},
     ownerReminderDay: '',
     filters: { ai: AI_FILTER, frontend: SOFTWARE_FILTER },
     sources: defaultSources(),

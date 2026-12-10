@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, CalendarCheck, Check, CornerDownRight, Flag, GripVertical, ListChecks, Pencil, Plus, RotateCcw, Target, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, CalendarCheck, Image as ImageIcon, Check, CornerDownRight, Flag, GripVertical, ListChecks, Pencil, Plus, RotateCcw, Target, Trash2, X } from 'lucide-react';
 import { api, type ChecklistItem, type Planner as PlannerData, type PlannerTask, type Site, type TaskCategory, type WeekGoal } from '../api';
 import { useAuth } from '../auth';
 import { OwnerTasksPanel } from '../components/OwnerTasks';
+import { TaskImages } from '../components/TaskImages';
 import { Modal, PageHeader, SaveBadge, TrackEyebrow, uid, useAutosave, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
 
 export const CATEGORY_META: Record<TaskCategory, { label: string; cls: string; dot: string }> = {
@@ -372,6 +373,7 @@ function TaskRow({ task, sites, dragging, onDragStart, onDragEnd, onDragOver, on
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400"><span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />{meta.label}</span>
           {!!task.checklist?.length && <ChecklistChip items={task.checklist} />}
+          {!!task.images?.length && <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500"><ImageIcon size={11} /> {task.images.length}</span>}
           {task.carriedFrom && !task.done && <CarriedChip from={task.carriedFrom} date={task.date} />}
           {site && <span className="text-[11px] text-zinc-500">{site.name}</span>}
           {task.link && <Link to={task.link} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-0.5 text-[11px] text-zinc-500 hover:text-violet-300">Open <ArrowUpRight size={11} /></Link>}
@@ -485,6 +487,8 @@ function TaskModal({ task, site, onPatch, onClose }: { task: PlannerTask; site?:
           <input className="min-w-0 flex-1 bg-transparent text-sm text-zinc-300 outline-none placeholder:text-zinc-600" placeholder="Add an item…" value={text} onChange={(e) => setText(e.target.value)} />
         </form>
       </div>
+
+      <div className="mt-6"><TaskImages editable images={task.images ?? []} onChange={(images) => onPatch({ images })} /></div>
     </Modal>
   );
 }

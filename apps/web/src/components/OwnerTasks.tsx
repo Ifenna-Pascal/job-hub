@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BellRing, Check, ChevronDown, ExternalLink, Plus, RotateCcw, Search, Trash2, UserCheck } from 'lucide-react';
-import { api, type Application, type OwnerTask, type OwnerTaskKind, type Site, type Track } from '../api';
+import { api, type Application, type OwnerTask, type OwnerTaskKind, type Site, type TaskImage, type Track } from '../api';
 import { useAuth } from '../auth';
+import { TaskImages } from './TaskImages';
 import { Field, SidePanel, timeAgo, useToast, trackPath, useConfirm } from './ui';
 
 /**
@@ -98,6 +99,7 @@ export function OwnerTaskModal({ track, application, task, onClose, onSaved }: {
   const [link, setLink] = useState(task?.link ?? application?.url ?? '');
   const [dueAt, setDueAt] = useState(task?.dueAt ?? plusDays(1));
   const [notes, setNotes] = useState(task?.notes ?? '');
+  const [images, setImages] = useState<TaskImage[]>(task?.images ?? []);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -119,7 +121,7 @@ export function OwnerTaskModal({ track, application, task, onClose, onSaved }: {
   const submit = async () => {
     setBusy(true);
     try {
-      const body = { kind, siteId, title: title.trim() || placeholder, link: link || site?.url || '', dueAt, notes, applicationId: application?.id ?? task?.applicationId ?? null };
+      const body = { kind, siteId, title: title.trim() || placeholder, link: link || site?.url || '', dueAt, notes, images, applicationId: application?.id ?? task?.applicationId ?? null };
       const saved = task ? await api.updateOwnerTask(task.id, body) : await api.addOwnerTask(track, body);
       toast(task ? 'Task updated' : 'Logged for the owner');
       onSaved(saved);
@@ -150,6 +152,7 @@ export function OwnerTaskModal({ track, application, task, onClose, onSaved }: {
         <Field label="Link (interview / test page)"><input className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder={site?.url || 'https://…'} /></Field>
         <Field label="Must be done by"><input className="input" type="date" value={dueAt} onChange={(e) => setDueAt(e.target.value)} /></Field>
         <Field label="Notes for the owner"><textarea className="input min-h-28" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. 30-min AI interview on React; link expires Friday; use the AI Training CV" /></Field>
+        <TaskImages editable images={images} onChange={setImages} />
         {!task && <p className="text-xs text-zinc-500">The owner gets a Telegram message (if alerts are set up) and a daily reminder from 8am until it's done.</p>}
       </div>
     </SidePanel>
@@ -204,6 +207,7 @@ function OwnerTaskRow({ task, application, site, onChanged, onRemoved }: {
           <p className={`mt-1.5 text-sm font-medium ${done ? 'text-zinc-500 line-through' : 'text-white'}`}>{task.title}</p>
           {application && <p className="text-xs text-zinc-400">for <Link to={`/${trackPath(task.track)}/applications`} className="hover:text-white">{application.title}{application.company && ` — ${application.company}`}</Link></p>}
           {task.notes && !done && <p className="mt-1 text-xs whitespace-pre-wrap text-zinc-400">{task.notes}</p>}
+          {!!task.images?.length && <div className="mt-2"><TaskImages compact images={task.images} /></div>}
           {done && task.outcome && <p className="mt-1 text-xs text-zinc-400">Outcome: {task.outcome}</p>}
           <p className="mt-1 text-[11px] text-zinc-500">
             Logged by {task.createdBy} {timeAgo(task.createdAt)}

@@ -19,6 +19,7 @@ import { carryOver, defaultChecklist } from './checklist.js';
 import { lagosToday, starterPlan } from './planner.js';
 import { clientGuard, clientRoutes } from './clients.js';
 import { ownerTaskRoutes, startOwnerReminders } from './ownerTasks.js';
+import { cleanImages, imageRoutes } from './images.js';
 import { ROLE_KINDS, STAGES, TRACKS, type Application, type CoverLetter, type CvFile, type Draft, type RoleKind, type Job, type JobStatus, type PlannerTask, type WeekGoal, type Site, type Stage, type Track } from './types.js';
 
 const app = express();
@@ -28,6 +29,7 @@ authRoutes(app);
 app.use('/api', requireAuth);
 app.use('/api', clientGuard);
 clientRoutes(app);
+imageRoutes(app);
 
 const now = () => new Date().toISOString();
 function track(req: Request, res: Response): Track | null {
@@ -506,6 +508,7 @@ app.put('/api/:track/planner', (req, res) => {
         notes: String(x.notes ?? ''), category: (x.category ?? 'admin') as PlannerTask['category'], siteId: x.siteId ?? null,
         link: String(x.link ?? ''), done: !!x.done, order: Number.isFinite(x.order) ? Number(x.order) : i,
         ...(/^\d{4}-\d{2}-\d{2}$/.test(String(x.carriedFrom ?? '')) ? { carriedFrom: String(x.carriedFrom) } : {}),
+        ...(Array.isArray(x.images) && x.images.length ? { images: cleanImages(x.images) } : {}),
       };
       task.checklist = Array.isArray(x.checklist)
         ? x.checklist.slice(0, 40).map((c) => ({ id: String(c?.id || uid()), text: String(c?.text ?? '').slice(0, 300), done: !!c?.done }))

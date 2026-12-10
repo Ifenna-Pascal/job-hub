@@ -14,7 +14,7 @@ export interface KV { id: string; label: string; value: string }
 export interface Answer { id: string; question: string; answer: string }
 export type TaskCategory = 'routine' | 'apply' | 'scout' | 'profile' | 'assessment' | 'followup' | 'learn' | 'admin' | 'review' | 'rest';
 export interface ChecklistItem { id: string; text: string; done: boolean }
-export interface PlannerTask { id: string; date: string; title: string; notes: string; category: TaskCategory; siteId: string | null; link: string; done: boolean; order: number; checklist?: ChecklistItem[]; carriedFrom?: string }
+export interface PlannerTask { id: string; date: string; title: string; notes: string; category: TaskCategory; siteId: string | null; link: string; done: boolean; order: number; checklist?: ChecklistItem[]; carriedFrom?: string; images?: TaskImage[] }
 export interface WeekGoal { id: string; week: string; text: string; done: boolean }
 export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: string }
 
@@ -69,7 +69,7 @@ export type OwnerTaskKind = 'ai_interview' | 'assessment' | 'interview' | 'verif
 export interface OwnerTask {
   id: string; track: Track; applicationId: string | null; siteId: string | null; kind: OwnerTaskKind;
   title: string; link: string; notes: string; dueAt: string; status: 'open' | 'done'; outcome: string;
-  createdBy: string; createdAt: string; doneAt: string | null; followUps: { at: string; by: string; note: string }[];
+  createdBy: string; createdAt: string; doneAt: string | null; followUps: { at: string; by: string; note: string }[]; images?: TaskImage[];
 }
 
 export interface TelegramLink { label: string; about: string; url: string }
@@ -98,10 +98,12 @@ export type ClientTaskStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' 
 export const CLIENT_TASK_STATUSES: ClientTaskStatus[] = ['backlog', 'todo', 'in_progress', 'in_review', 'done'];
 export type Priority = 'low' | 'medium' | 'high';
 export interface ClientTask {
-  id: string; clientId: string; title: string; description: string; status: ClientTaskStatus; priority: Priority; dueDate: string | null; order: number; links: TaskLink[];
+  id: string; clientId: string; title: string; description: string; status: ClientTaskStatus; priority: Priority; dueDate: string | null; order: number; links: TaskLink[]; images?: TaskImage[];
   comments: { id: string; at: string; by: string; text: string }[]; history: { status: ClientTaskStatus; at: string; by: string }[];
   createdBy: string; createdAt: string; updatedAt: string;
 }
+/** A screenshot or picture on a task; the file is at /api/images/:id. */
+export interface TaskImage { id: string; name: string }
 export interface TaskLink { id: string; label: string; url: string }
 export interface ClientApplication {
   id: string; clientId: string; title: string; company: string; url: string; pay: string; source: string; stage: Stage; docId: string | null; jobId?: string | null; track?: Track | null;
@@ -162,6 +164,11 @@ export const api = {
   deleteClient: (id: string) => send('DELETE', `/api/clients/${id}`),
   setClientLogin: (id: string, b: { username?: string; password?: string }) => send<Client>('PUT', `/api/clients/${id}/login`, b),
   clientInvite: (id: string) => send<{ code: string }>('POST', `/api/clients/${id}/invite`),
+  uploadImage: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file, file.name || 'screenshot.png');
+    return req<TaskImage>('/api/images', { method: 'POST', body: fd });
+  },
   uploadClientDoc: (id: string, file: File, label: string) => {
     const fd = new FormData();
     fd.append('label', label);

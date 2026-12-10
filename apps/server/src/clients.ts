@@ -7,6 +7,7 @@ import { db, dropFile, save, storeFile, UPLOAD_DIR } from './db.js';
 import { createUser, log, validPassword, validUsername } from './auth.js';
 import { seal, shortCode, unseal } from './vault.js';
 import { fileText } from './ai.js';
+import { cleanImages } from './images.js';
 import { uid } from './seed.js';
 import {
   CLIENT_PROFILE_KEYS, CLIENT_TASK_STATUSES, STAGES, TRACKS,
@@ -34,7 +35,7 @@ export const canSee = (u: User, c: Client) =>
 /** Clients only reach their own client routes; everything else in the hub stays private. */
 export function clientGuard(req: Request, res: Response, next: NextFunction) {
   if (req.user?.role !== 'client') return next();
-  if (/^\/(clients|client-tasks|client-apps|client-docs)(\/|$)/.test(req.path)) return next();
+  if (/^\/(clients|client-tasks|client-apps|client-docs|images)(\/|$)/.test(req.path)) return next();
   res.status(403).json({ error: 'Not available' });
 }
 
@@ -303,7 +304,7 @@ export function clientRoutes(app: Express) {
     if (!title) return res.status(400).json({ error: 'Give the task a title' });
     const status: ClientTaskStatus = CLIENT_TASK_STATUSES.includes(b.status) ? b.status : 'backlog';
     const t: ClientTask = {
-      id: uid(), clientId: c.id, title, description: str(b.description, 20000), status, links: cleanLinks(b.links),
+      id: uid(), clientId: c.id, title, description: str(b.description, 20000), status, links: cleanLinks(b.links), images: cleanImages(b.images),
       priority: PRIORITIES.includes(b.priority) ? b.priority : 'medium', dueDate: isDate(b.dueDate) ? b.dueDate : null,
       order: Math.max(-1, ...db.clientTasks.filter((x) => x.clientId === c.id && x.status === status).map((x) => x.order)) + 1,
       comments: [], history: [{ status, at: now(), by: req.user!.name }], createdBy: req.user!.name, createdAt: now(), updatedAt: now(),
@@ -333,6 +334,7 @@ export function clientRoutes(app: Express) {
       if (PRIORITIES.includes(b.priority)) t.priority = b.priority;
       if ('dueDate' in b) t.dueDate = isDate(b.dueDate) ? b.dueDate : null;
       if (Array.isArray(b.links)) t.links = cleanLinks(b.links);
+      if (Array.isArray(b.images)) t.images = cleanImages(b.images);
     }
     if (CLIENT_TASK_STATUSES.includes(b.status) && b.status !== t.status) {
       if (!staff && (b.status === 'done' || t.status === 'done')) return res.status(403).json({ error: 'Move it to In review: your team marks it done' });

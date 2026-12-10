@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
-import { ArrowRight, CalendarClock, ExternalLink, Inbox, Link2, Lock, MessageSquare, Plus, Search, Send, Trash2, X } from 'lucide-react';
-import { api, CLIENT_TASK_STATUSES, type Client, type ClientTask, type ClientTaskStatus, type Priority, type TaskLink } from '../../api';
+import { ArrowRight, CalendarClock, ExternalLink, Image as ImageIcon, Inbox, Link2, Lock, MessageSquare, Plus, Search, Send, Trash2, X } from 'lucide-react';
+import { api, CLIENT_TASK_STATUSES, type Client, type ClientTask, type ClientTaskStatus, type Priority, type TaskImage, type TaskLink } from '../../api';
+import { TaskImages } from '../TaskImages';
 import { Empty, Field, Modal, PageSkeleton, fmtDate, timeAgo, today, uid, useConfirm, useToast } from '../ui';
 
 export const TASK_STATUS: Record<ClientTaskStatus, { label: string; dot: string; hint: string }> = {
@@ -226,6 +227,7 @@ function TaskCard({ t, dragging, draggable, onDragStart, onDragEnd, onDragOver, 
         <PriorityTag p={t.priority} />
         {t.dueDate && <span className={`inline-flex items-center gap-1 ${dueCls(t.dueDate, done)}`}><CalendarClock size={11} /> {fmtDate(t.dueDate)}</span>}
         <span className="ml-auto flex items-center gap-2.5 text-zinc-500">
+          {!!t.images?.length && <span className="inline-flex items-center gap-1" title={`${t.images.length} picture${t.images.length > 1 ? 's' : ''}`}><ImageIcon size={11} /> {t.images.length}</span>}
           {t.links.length > 0 && <span className="inline-flex items-center gap-1" title={`${t.links.length} link${t.links.length > 1 ? 's' : ''}`}><Link2 size={11} /> {t.links.length}</span>}
           {t.comments.length > 0 && <span className="inline-flex items-center gap-1"><MessageSquare size={11} /> {t.comments.length}</span>}
         </span>
@@ -236,7 +238,7 @@ function TaskCard({ t, dragging, draggable, onDragStart, onDragEnd, onDragOver, 
 
 function NewTaskModal({ clientId, status, onClose, onCreated }: { clientId: string; status: ClientTaskStatus; onClose: () => void; onCreated: (t: ClientTask) => void }) {
   const toast = useToast();
-  const [f, setF] = useState({ title: '', description: '', priority: 'medium' as Priority, dueDate: '', status, links: [] as TaskLink[] });
+  const [f, setF] = useState({ title: '', description: '', priority: 'medium' as Priority, dueDate: '', status, links: [] as TaskLink[], images: [] as TaskImage[] });
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
@@ -260,6 +262,7 @@ function NewTaskModal({ clientId, status, onClose, onCreated }: { clientId: stri
         <Field label="Deadline"><input className="input" type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></Field>
         <Field label="Details" className="sm:col-span-3"><textarea className="input min-h-28 resize-y" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="What to do and what “done” looks like" /></Field>
         <div className="sm:col-span-3"><LinksEditor links={f.links} onChange={(links) => setF({ ...f, links })} /></div>
+        <div className="sm:col-span-3"><TaskImages editable images={f.images} onChange={(images) => setF((x) => ({ ...x, images }))} /></div>
       </div>
     </Modal>
   );
@@ -358,6 +361,8 @@ function TaskModal({ t, isClient, onClose, onPatch, onReplace, onDeleted }: {
       </Field>
 
       {!isClient && <div className="mb-5"><LinksEditor links={links} onChange={setLinks} onCommit={saveLinks} /></div>}
+
+      {(!isClient || !!t.images?.length) && <div className="mb-5"><TaskImages editable={!isClient} images={t.images ?? []} onChange={(images) => onPatch({ images })} /></div>}
 
       <p className="label flex items-center gap-1.5"><MessageSquare size={13} /> Comments</p>
       <div className="mb-3 space-y-2">

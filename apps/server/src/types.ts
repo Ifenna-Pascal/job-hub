@@ -235,7 +235,11 @@ export interface PlannerTask {
   checklist?: ChecklistItem[];
   /** The day this task was first planned for, if it was carried over to a later day. */
   carriedFrom?: string;
+  images?: TaskImage[];
 }
+/** A screenshot or picture attached to a task (the file itself is kept in DB.images). */
+export interface TaskImage { id: string; name: string }
+export interface StoredImage { storedName: string; name: string; by: string; at: string }
 export interface ChecklistItem { id: string; text: string; done: boolean }
 export interface WeekGoal { id: string; week: string; text: string; done: boolean } // week = Monday YYYY-MM-DD
 export interface Planner { tasks: PlannerTask[]; goals: WeekGoal[]; createdAt: string; version?: number }
@@ -259,6 +263,7 @@ export interface OwnerTask {
   createdAt: string;
   doneAt: string | null;
   followUps: OwnerTaskFollowUp[];
+  images?: TaskImage[];
 }
 
 export interface DB {
@@ -278,6 +283,8 @@ export interface DB {
   applications: Application[];
   planners: Record<Track, Planner>;
   ownerTasks: OwnerTask[];
+  /** Pictures attached to tasks, by id. */
+  images: Record<string, StoredImage>;
   clients: Client[];
   clientTasks: ClientTask[];
   clientApps: ClientApplication[];
@@ -336,6 +343,7 @@ export interface ClientTask {
   order: number;
   /** Clickable links the client needs for the task (an interview booking, a form, a course…). */
   links: TaskLink[];
+  images?: TaskImage[];
   comments: { id: string; at: string; by: string; text: string }[];
   history: { status: ClientTaskStatus; at: string; by: string }[];
   createdBy: string;

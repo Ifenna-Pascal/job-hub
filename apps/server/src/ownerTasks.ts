@@ -4,6 +4,7 @@ import { db, save } from './db.js';
 import { sendTelegram } from './notify.js';
 import { lagosToday } from './planner.js';
 import { uid } from './seed.js';
+import { cleanImages } from './images.js';
 import { TRACKS, type OwnerTask, type OwnerTaskKind, type Track } from './types.js';
 
 /**
@@ -50,6 +51,7 @@ function clean(t: OwnerTask, b: Record<string, unknown>) {
   if (isDate(b.dueAt)) t.dueAt = b.dueAt;
   if ('applicationId' in b) t.applicationId = db.applications.some((a) => a.id === b.applicationId) ? String(b.applicationId) : null;
   if ('siteId' in b) t.siteId = db.sites.some((s) => s.id === b.siteId) ? String(b.siteId) : null;
+  if (Array.isArray(b.images)) t.images = cleanImages(b.images);
 }
 
 const find = (id: string) => db.ownerTasks.find((t) => t.id === id);

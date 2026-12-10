@@ -121,6 +121,7 @@ function backfill(d: DB): DB {
   for (const t of TRACKS) { d.banks[t].drafts ??= []; d.banks[t].coverLetters ??= []; }
   d.planners ??= { ai: emptyPlanner(), frontend: emptyPlanner() };
   d.ownerTasks ??= [];
+  d.images ??= {};
   d.clients ??= [];
   d.clientTasks ??= [];
   for (const t of d.clientTasks) t.links ??= [];
