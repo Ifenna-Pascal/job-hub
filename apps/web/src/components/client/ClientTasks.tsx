@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
-import { ArrowRight, CalendarClock, Inbox, Lock, MessageSquare, Plus, Search, Send, Trash2 } from 'lucide-react';
-import { api, CLIENT_TASK_STATUSES, type Client, type ClientTask, type ClientTaskStatus, type Priority } from '../../api';
-import { Empty, Field, Modal, PageSkeleton, fmtDate, timeAgo, today, useConfirm, useToast } from '../ui';
+import { ArrowRight, CalendarClock, ExternalLink, Inbox, Link2, Lock, MessageSquare, Plus, Search, Send, Trash2, X } from 'lucide-react';
+import { api, CLIENT_TASK_STATUSES, type Client, type ClientTask, type ClientTaskStatus, type Priority, type TaskLink } from '../../api';
+import { Empty, Field, Modal, PageSkeleton, fmtDate, timeAgo, today, uid, useConfirm, useToast } from '../ui';
 
 export const TASK_STATUS: Record<ClientTaskStatus, { label: string; dot: string; hint: string }> = {
   backlog: { label: 'Backlog', dot: 'bg-zinc-500', hint: 'Planned, not started' },
@@ -225,7 +225,10 @@ function TaskCard({ t, dragging, draggable, onDragStart, onDragEnd, onDragOver, 
       <div className="mt-3 flex items-center gap-3 text-[11px]">
         <PriorityTag p={t.priority} />
         {t.dueDate && <span className={`inline-flex items-center gap-1 ${dueCls(t.dueDate, done)}`}><CalendarClock size={11} /> {fmtDate(t.dueDate)}</span>}
-        {t.comments.length > 0 && <span className="ml-auto inline-flex items-center gap-1 text-zinc-500"><MessageSquare size={11} /> {t.comments.length}</span>}
+        <span className="ml-auto flex items-center gap-2.5 text-zinc-500">
+          {t.links.length > 0 && <span className="inline-flex items-center gap-1" title={`${t.links.length} link${t.links.length > 1 ? 's' : ''}`}><Link2 size={11} /> {t.links.length}</span>}
+          {t.comments.length > 0 && <span className="inline-flex items-center gap-1"><MessageSquare size={11} /> {t.comments.length}</span>}
+        </span>
       </div>
     </div>
   );
@@ -233,7 +236,7 @@ function TaskCard({ t, dragging, draggable, onDragStart, onDragEnd, onDragOver, 
 
 function NewTaskModal({ clientId, status, onClose, onCreated }: { clientId: string; status: ClientTaskStatus; onClose: () => void; onCreated: (t: ClientTask) => void }) {
   const toast = useToast();
-  const [f, setF] = useState({ title: '', description: '', priority: 'medium' as Priority, dueDate: '', status });
+  const [f, setF] = useState({ title: '', description: '', priority: 'medium' as Priority, dueDate: '', status, links: [] as TaskLink[] });
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
@@ -255,7 +258,8 @@ function NewTaskModal({ clientId, status, onClose, onCreated }: { clientId: stri
           </select>
         </Field>
         <Field label="Deadline"><input className="input" type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></Field>
-        <Field label="Details" className="sm:col-span-3"><textarea className="input min-h-28 resize-y" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="What to do, links, and what “done” looks like" /></Field>
+        <Field label="Details" className="sm:col-span-3"><textarea className="input min-h-28 resize-y" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="What to do and what “done” looks like" /></Field>
+        <div className="sm:col-span-3"><LinksEditor links={f.links} onChange={(links) => setF({ ...f, links })} /></div>
       </div>
     </Modal>
   );
@@ -270,6 +274,11 @@ function TaskModal({ t, isClient, onClose, onPatch, onReplace, onDeleted }: {
   const [desc, setDesc] = useState(t.description);
   const [comment, setComment] = useState('');
   const [sending, setSending] = useState(false);
+  const [links, setLinks] = useState(t.links);
+  const saveLinks = (next = links) => {
+    const clean = next.filter((l) => l.url.trim());
+    if (JSON.stringify(clean) !== JSON.stringify(t.links)) onPatch({ links: clean });
+  };
   const saveText = () => {
     if (isClient) return;
     const p: Partial<ClientTask> = {};
@@ -277,7 +286,7 @@ function TaskModal({ t, isClient, onClose, onPatch, onReplace, onDeleted }: {
     if (desc !== t.description) p.description = desc;
     if (Object.keys(p).length) onPatch(p);
   };
-  const close = () => { saveText(); onClose(); };
+  const close = () => { saveText(); if (!isClient) saveLinks(); onClose(); };
   const send = async () => {
     if (!comment.trim()) return;
     setSending(true);
@@ -333,13 +342,22 @@ function TaskModal({ t, isClient, onClose, onPatch, onReplace, onDeleted }: {
         </Field>
       </div>
 
+      {isClient && t.links.length > 0 && (
+        <div className="mb-5">
+          <p className="label">Links</p>
+          <div className="grid gap-2 sm:grid-cols-2">{t.links.map((l) => <LinkButton key={l.id} link={l} />)}</div>
+        </div>
+      )}
+
       <Field label="Details" className="mb-5">
         {isClient ? (
-          <p className="rounded-xl bg-white/[0.03] px-3.5 py-3 text-sm leading-relaxed whitespace-pre-wrap text-zinc-300 ring-1 ring-white/[0.06]">{t.description || 'No details.'}</p>
+          <p className="rounded-xl bg-white/[0.03] px-3.5 py-3 text-sm leading-relaxed whitespace-pre-wrap text-zinc-300 ring-1 ring-white/[0.06]">{t.description ? <Linkified text={t.description} /> : 'No details.'}</p>
         ) : (
-          <textarea className="input min-h-28 resize-y leading-relaxed" value={desc} onChange={(e) => setDesc(e.target.value)} onBlur={saveText} placeholder="What to do, links, and what “done” looks like" />
+          <textarea className="input min-h-28 resize-y leading-relaxed" value={desc} onChange={(e) => setDesc(e.target.value)} onBlur={saveText} placeholder="What to do and what “done” looks like" />
         )}
       </Field>
+
+      {!isClient && <div className="mb-5"><LinksEditor links={links} onChange={setLinks} onCommit={saveLinks} /></div>}
 
       <p className="label flex items-center gap-1.5"><MessageSquare size={13} /> Comments</p>
       <div className="mb-3 space-y-2">
@@ -367,5 +385,46 @@ function TaskModal({ t, isClient, onClose, onPatch, onReplace, onDeleted }: {
         ))}
       </ol>
     </Modal>
+  );
+}
+
+const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
+
+/** A link the client can click: opens in a new tab. */
+export function LinkButton({ link }: { link: TaskLink }) {
+  return (
+    <a href={link.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="tile group flex items-center gap-3 px-3.5 py-2.5">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-violet-500/10 text-violet-300"><ExternalLink size={15} /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-zinc-100 group-hover:text-violet-200">{link.label}</span>
+        <span className="block truncate text-[11px] text-zinc-500">{hostOf(link.url)}</span>
+      </span>
+    </a>
+  );
+}
+
+/** Plain text with any web addresses in it made clickable. */
+export function Linkified({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g);
+  return <>{parts.map((p, i) => (i % 2 ? <a key={i} href={p} target="_blank" rel="noreferrer" className="break-all text-violet-300 underline decoration-violet-400/40 underline-offset-2 hover:text-violet-200">{p}</a> : p))}</>;
+}
+
+/** Optional links on a task: a label and an address per row. */
+function LinksEditor({ links, onChange, onCommit }: { links: TaskLink[]; onChange: (l: TaskLink[]) => void; onCommit?: (l: TaskLink[]) => void }) {
+  const set = (i: number, p: Partial<TaskLink>) => onChange(links.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  return (
+    <div>
+      <p className="label flex items-center gap-1.5"><Link2 size={13} /> Links <span className="tracking-normal normal-case text-zinc-600">(optional)</span></p>
+      <div className="space-y-2">
+        {links.map((l, i) => (
+          <div key={l.id} className="flex gap-2">
+            <input className="input w-36 shrink-0 sm:w-44" placeholder="Label, e.g. Book interview" value={l.label} onChange={(e) => set(i, { label: e.target.value })} onBlur={() => onCommit?.(links)} />
+            <input className="input min-w-0 flex-1 font-mono text-xs" placeholder="https://" value={l.url} onChange={(e) => set(i, { url: e.target.value })} onBlur={() => onCommit?.(links)} />
+            <button type="button" className="btn-ghost shrink-0 px-2 hover:text-rose-300" aria-label="Remove link" onClick={() => { const next = links.filter((_, j) => j !== i); onChange(next); onCommit?.(next); }}><X size={14} /></button>
+          </div>
+        ))}
+      </div>
+      <button type="button" className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs text-violet-300 hover:text-violet-200" onClick={() => onChange([...links, { id: uid(), label: '', url: '' }])}><Plus size={13} /> Add link</button>
+    </div>
   );
 }

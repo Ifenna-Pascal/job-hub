@@ -98,12 +98,13 @@ export type ClientTaskStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' 
 export const CLIENT_TASK_STATUSES: ClientTaskStatus[] = ['backlog', 'todo', 'in_progress', 'in_review', 'done'];
 export type Priority = 'low' | 'medium' | 'high';
 export interface ClientTask {
-  id: string; clientId: string; title: string; description: string; status: ClientTaskStatus; priority: Priority; dueDate: string | null; order: number;
+  id: string; clientId: string; title: string; description: string; status: ClientTaskStatus; priority: Priority; dueDate: string | null; order: number; links: TaskLink[];
   comments: { id: string; at: string; by: string; text: string }[]; history: { status: ClientTaskStatus; at: string; by: string }[];
   createdBy: string; createdAt: string; updatedAt: string;
 }
+export interface TaskLink { id: string; label: string; url: string }
 export interface ClientApplication {
-  id: string; clientId: string; title: string; company: string; url: string; pay: string; source: string; stage: Stage; docId: string | null;
+  id: string; clientId: string; title: string; company: string; url: string; pay: string; source: string; stage: Stage; docId: string | null; jobId?: string | null;
   appliedAt: string; followUpAt: string | null; notes: string; history: { stage: Stage; at: string; by: string }[]; createdBy: string; updatedAt: string;
 }
 export interface Activity { id: string; at: string; userName: string; action: string; detail: string; track?: Track }

@@ -123,6 +123,7 @@ function backfill(d: DB): DB {
   d.ownerTasks ??= [];
   d.clients ??= [];
   d.clientTasks ??= [];
+  for (const t of d.clientTasks) t.links ??= [];
   d.clientApps ??= [];
   d.vaultKey ??= randomBytes(32).toString('hex');
   d.ownerReminderDay ??= '';

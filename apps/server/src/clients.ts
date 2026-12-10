@@ -10,8 +10,7 @@ import { fileText } from './ai.js';
 import { uid } from './seed.js';
 import {
   CLIENT_PROFILE_KEYS, CLIENT_TASK_STATUSES, STAGES,
-  type Client, type ClientApplication, type ClientField, type ClientTask, type ClientTaskStatus, type Priority, type Stage, type User,
-} from './types.js';
+  type Client, type ClientApplication, type ClientField, type ClientTask, type ClientTaskStatus, type Priority, type Stage, type TaskLink, type User } from './types.js';
 
 const now = () => new Date().toISOString();
 const str = (v: unknown, max = 5000) => String(v ?? '').slice(0, max);
@@ -285,6 +284,15 @@ export function clientRoutes(app: Express) {
     res.json(db.clientTasks.filter((t) => t.clientId === c.id));
   });
 
+  /** Only http(s) links, each with a label (the address itself if none is given). */
+  const cleanLinks = (v: unknown): TaskLink[] => (Array.isArray(v) ? v : []).slice(0, 20).flatMap((l: Partial<TaskLink>) => {
+    let url = str(l?.url, 2000).trim();
+    if (!url) return [];
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    try { new URL(url); } catch { return []; }
+    return [{ id: str(l.id || uid(), 40), label: str(l.label, 120).trim() || url.replace(/^https?:\/\//, '').slice(0, 60), url }];
+  });
+
   app.post('/api/clients/:id/tasks', (req, res) => {
     const c = access(req, res, req.params.id, true); if (!c) return;
     const b = req.body ?? {};
@@ -292,7 +300,7 @@ export function clientRoutes(app: Express) {
     if (!title) return res.status(400).json({ error: 'Give the task a title' });
     const status: ClientTaskStatus = CLIENT_TASK_STATUSES.includes(b.status) ? b.status : 'backlog';
     const t: ClientTask = {
-      id: uid(), clientId: c.id, title, description: str(b.description, 20000), status,
+      id: uid(), clientId: c.id, title, description: str(b.description, 20000), status, links: cleanLinks(b.links),
       priority: PRIORITIES.includes(b.priority) ? b.priority : 'medium', dueDate: isDate(b.dueDate) ? b.dueDate : null,
       order: Math.max(-1, ...db.clientTasks.filter((x) => x.clientId === c.id && x.status === status).map((x) => x.order)) + 1,
       comments: [], history: [{ status, at: now(), by: req.user!.name }], createdBy: req.user!.name, createdAt: now(), updatedAt: now(),
@@ -321,6 +329,7 @@ export function clientRoutes(app: Express) {
       if (typeof b.description === 'string') t.description = str(b.description, 20000);
       if (PRIORITIES.includes(b.priority)) t.priority = b.priority;
       if ('dueDate' in b) t.dueDate = isDate(b.dueDate) ? b.dueDate : null;
+      if (Array.isArray(b.links)) t.links = cleanLinks(b.links);
     }
     if (CLIENT_TASK_STATUSES.includes(b.status) && b.status !== t.status) {
       if (!staff && (b.status === 'done' || t.status === 'done')) return res.status(403).json({ error: 'Move it to In review: your team marks it done' });
@@ -367,7 +376,7 @@ export function clientRoutes(app: Express) {
     const a: ClientApplication = {
       id: uid(), clientId: c.id, title: str(b.title, 300).trim() || 'Untitled role', company: str(b.company, 200), url: str(b.url, 1000),
       pay: str(b.pay, 100), source: str(b.source, 100), stage: 'applied',
-      docId: c.docs.some((d) => d.id === b.docId) ? b.docId : null,
+      docId: c.docs.some((d) => d.id === b.docId) ? b.docId : null, jobId: typeof b.jobId === 'string' && db.jobs[b.jobId] ? b.jobId : null,
       appliedAt: at, followUpAt: isDate(b.followUpAt) ? b.followUpAt : null, notes: str(b.notes, 20000),
       history: [{ stage: 'applied', at, by: req.user!.name }], createdBy: req.user!.name, updatedAt: now(),
     };

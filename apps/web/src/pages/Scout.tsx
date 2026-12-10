@@ -319,7 +319,7 @@ function JobCard({ job, index, match, onOpen, onStatus, onApplied }: { job: Job;
             <button title={job.status === 'saved' ? 'Unsave' : 'Save'} className={`btn-ghost px-2 py-1.5 ${job.status === 'saved' ? 'text-violet-300' : ''}`} onClick={() => onStatus(job.status === 'saved' ? null : 'saved')}>
               {job.status === 'saved' ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
             </button>
-            <button title="Log application" disabled={!!job.applicationId} className={`btn-ghost px-2 py-1.5 ${job.applicationId ? 'text-sky-300' : ''}`} onClick={onApplied}><CheckCircle2 size={16} /></button>
+            <button title={job.applicationId ? "Applied. Log it for a client too" : "Log application"} className={`btn-ghost px-2 py-1.5 ${job.applicationId ? 'text-sky-300' : ''}`} onClick={onApplied}><CheckCircle2 size={16} /></button>
             <button title={job.status === 'hidden' ? 'Unhide' : 'Not interested'} className="btn-ghost px-2 py-1.5" onClick={() => onStatus(job.status === 'hidden' ? null : 'hidden')}><EyeOff size={16} /></button>
           </div>
         </div>
@@ -413,8 +413,8 @@ function JobDrawer({ job, onClose, onStatus, onApplied, onDraft }: { job: Job; o
           <button className={`btn-outline ${job.status === 'saved' ? 'text-violet-300' : ''}`} onClick={() => onStatus(job.status === 'saved' ? null : 'saved')}>
             {job.status === 'saved' ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
           </button>
-          <button className={`btn-outline ${job.applicationId ? 'text-sky-300' : ''}`} disabled={!!job.applicationId} onClick={onApplied}>
-            <CheckCircle2 size={15} /> {job.applicationId ? 'Applied' : 'Log applied'}
+          <button className={`btn-outline ${job.applicationId ? 'text-sky-300' : ''}`} onClick={onApplied}>
+            <CheckCircle2 size={15} /> {job.applicationId ? 'Applied · log for a client' : 'Log applied'}
           </button>
         </div>
       </aside>

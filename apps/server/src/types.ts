@@ -334,12 +334,16 @@ export interface ClientTask {
   priority: Priority;
   dueDate: string | null; // YYYY-MM-DD
   order: number;
+  /** Clickable links the client needs for the task (an interview booking, a form, a course…). */
+  links: TaskLink[];
   comments: { id: string; at: string; by: string; text: string }[];
   history: { status: ClientTaskStatus; at: string; by: string }[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;
 }
+
+export interface TaskLink { id: string; label: string; url: string }
 
 /** An application made for (or by) a client: same stages as your own applications. */
 export interface ClientApplication {
@@ -352,6 +356,7 @@ export interface ClientApplication {
   source: string;
   stage: Stage;
   docId: string | null; // the CV / document sent, from the client's documents
+  jobId?: string | null; // the scouted job it came from
   appliedAt: string;
   followUpAt: string | null;
   notes: string;
