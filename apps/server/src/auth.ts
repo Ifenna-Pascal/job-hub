@@ -41,7 +41,7 @@ function startSession(res: Response, user: User) {
   res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_DAYS * 86400}${SECURE}`);
 }
 
-export const publicUser = (u: User) => ({ id: u.id, name: u.name, username: u.username, role: u.role, createdAt: u.createdAt });
+export const publicUser = (u: User) => ({ id: u.id, name: u.name, username: u.username, role: u.role, createdAt: u.createdAt, ...(u.clientId ? { clientId: u.clientId } : {}) });
 
 export function currentUser(req: Request): User | null {
   const token = readCookie(req);
@@ -111,6 +111,32 @@ export function authRoutes(app: import('express').Express) {
     res.json({ user: publicUser(user) });
   });
 
+  /* Client invites: the link the owner shares (/join/<code>) lets a client create their own sign-in. */
+  const inviteFor = (code: unknown) => (typeof code === 'string' && code.length >= 16 ? db.clients.find((c) => c.inviteCode && safeEqual(c.inviteCode, code)) : undefined);
+
+  app.get('/api/auth/invite/:code', (req, res) => {
+    const client = inviteFor(req.params.code);
+    if (!client) return res.status(404).json({ error: 'This invite link is not valid any more. Ask for a new one.' });
+    res.json({ clientName: client.name, fullName: client.profile.fullName || client.name });
+  });
+
+  app.post('/api/auth/join', (req, res) => {
+    const { code, name, username, password } = req.body ?? {};
+    const client = inviteFor(code);
+    if (!client) return res.status(404).json({ error: 'This invite link is not valid any more. Ask for a new one.' });
+    if (!validUsername(username)) return res.status(400).json({ error: 'Username: 3–32 letters, numbers, . _ -' });
+    if (db.users.some((u) => u.username === String(username).toLowerCase())) return res.status(400).json({ error: 'Username taken' });
+    if (!validPassword(password)) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    const user = createUser(String(name || client.profile.fullName || client.name), username, password, 'client');
+    user.clientId = client.id;
+    client.inviteCode = null;
+    save();
+    startSession(res, user);
+    req.user = user;
+    log(req, 'Client joined', client.name);
+    res.json({ user: publicUser(user) });
+  });
+
   app.post('/api/auth/login', (req, res) => {
     const { username, password } = req.body ?? {};
     const user = db.users.find((u) => u.username === String(username ?? '').toLowerCase());
@@ -169,8 +195,9 @@ export function authRoutes(app: import('express').Express) {
     const user = db.users.find((u) => u.id === req.params.id);
     if (!user || user.role === 'owner') return res.status(400).json({ error: 'Cannot remove this user' });
     db.users = db.users.filter((u) => u.id !== user.id);
+    for (const c of db.clients) c.staffIds = c.staffIds.filter((id) => id !== user.id);
     for (const [t, s] of Object.entries(db.sessions)) if (s.userId === user.id) delete db.sessions[t];
-    log(req, 'Removed assistant', user.name);
+    log(req, user.role === 'client' ? 'Removed client sign-in' : 'Removed assistant', user.name);
     res.json({ ok: true });
   });
 }

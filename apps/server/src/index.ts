@@ -17,6 +17,7 @@ import { makeSite, uid } from './seed.js';
 import { cleanHandle, latestTweets } from './x.js';
 import { carryOver, defaultChecklist } from './checklist.js';
 import { lagosToday, starterPlan } from './planner.js';
+import { clientGuard, clientRoutes } from './clients.js';
 import { ownerTaskRoutes, startOwnerReminders } from './ownerTasks.js';
 import { ROLE_KINDS, STAGES, TRACKS, type Application, type CoverLetter, type CvFile, type Draft, type RoleKind, type Job, type JobStatus, type PlannerTask, type WeekGoal, type Site, type Stage, type Track } from './types.js';
 
@@ -25,6 +26,8 @@ app.use(express.json({ limit: '2mb' }));
 
 authRoutes(app);
 app.use('/api', requireAuth);
+app.use('/api', clientGuard);
+clientRoutes(app);
 
 const now = () => new Date().toISOString();
 function track(req: Request, res: Response): Track | null {

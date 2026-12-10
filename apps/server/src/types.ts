@@ -172,7 +172,9 @@ export interface User {
   id: string;
   name: string;
   username: string;
-  role: 'owner' | 'assistant';
+  /** assistant = staff. A client user sees only their own client dashboard. */
+  role: 'owner' | 'assistant' | 'client';
+  clientId?: string;
   salt: string;
   hash: string;
   createdAt: string;
@@ -272,6 +274,9 @@ export interface DB {
   applications: Application[];
   planners: Record<Track, Planner>;
   ownerTasks: OwnerTask[];
+  clients: Client[];
+  clientTasks: ClientTask[];
+  clientApps: ClientApplication[];
   /** Lagos date the last daily "tasks waiting for you" reminder went out. */
   ownerReminderDay: string;
   filters: Record<Track, FilterSettings>;
@@ -283,4 +288,70 @@ export interface DB {
   tweetCache: Record<string, { at: string; tweets: Tweet[]; error?: string }>;
   activity: Activity[];
   lastScrape: { at: string; counts: Record<string, number>; errors: string[] } | null;
+}
+
+/* ---------------- Clients ---------------- */
+
+export type ClientStatus = 'active' | 'paused' | 'done';
+export const CLIENT_PROFILE_KEYS = ['fullName', 'email', 'phone', 'location', 'headline', 'linkedin', 'github', 'portfolio', 'targetRoles', 'expectedPay', 'availability'] as const;
+export type ClientProfileKey = (typeof CLIENT_PROFILE_KEYS)[number];
+
+/** A detail on the client's bio. `ask` = the client is asked to fill it in. */
+export interface ClientField { id: string; label: string; value: string; hint: string; ask: boolean; updatedAt: string; updatedBy: string }
+export interface ClientDoc { id: string; label: string; fileName: string; storedName: string; uploadedAt: string; uploadedBy: string }
+
+export interface Client {
+  id: string;
+  name: string;
+  status: ClientStatus;
+  /** Staff (assistant users) who can see and work on this client. */
+  staffIds: string[];
+  profile: Record<ClientProfileKey, string>;
+  /** Long-form bio / background, written or imported from a file. */
+  bio: string;
+  fields: ClientField[];
+  docs: ClientDoc[];
+  /** One-time code for the client's sign-up link; cleared once used. */
+  inviteCode: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ClientTaskStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done';
+export const CLIENT_TASK_STATUSES: ClientTaskStatus[] = ['backlog', 'todo', 'in_progress', 'in_review', 'done'];
+export type Priority = 'low' | 'medium' | 'high';
+
+export interface ClientTask {
+  id: string;
+  clientId: string;
+  title: string;
+  description: string;
+  status: ClientTaskStatus;
+  priority: Priority;
+  dueDate: string | null; // YYYY-MM-DD
+  order: number;
+  comments: { id: string; at: string; by: string; text: string }[];
+  history: { status: ClientTaskStatus; at: string; by: string }[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** An application made for (or by) a client: same stages as your own applications. */
+export interface ClientApplication {
+  id: string;
+  clientId: string;
+  title: string;
+  company: string;
+  url: string;
+  pay: string;
+  source: string;
+  stage: Stage;
+  docId: string | null; // the CV / document sent, from the client's documents
+  appliedAt: string;
+  followUpAt: string | null;
+  notes: string;
+  history: { stage: Stage; at: string; by: string }[];
+  createdBy: string;
+  updatedAt: string;
 }

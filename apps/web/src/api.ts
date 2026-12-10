@@ -76,7 +76,36 @@ export interface TelegramLink { label: string; about: string; url: string }
 /** One Telegram channel's post about a job; jobs posted in several channels list each one, best first. */
 export interface TelegramPost { channel: string; site?: string; postUrl: string; postedAt: string; text: string; links: TelegramLink[]; notes: string[] }
 
-export interface User { id: string; name: string; username: string; role: 'owner' | 'assistant'; createdAt: string }
+export interface User { id: string; name: string; username: string; role: 'owner' | 'assistant' | 'client'; clientId?: string; createdAt: string }
+
+/* ---------- Clients ---------- */
+export type ClientStatus = 'active' | 'paused' | 'done';
+export const CLIENT_PROFILE_FIELDS = [
+  ['fullName', 'Full name'], ['email', 'Email'], ['phone', 'Phone'], ['location', 'Location'], ['headline', 'Headline', 'wide'],
+  ['linkedin', 'LinkedIn', 'link'], ['github', 'GitHub', 'link'], ['portfolio', 'Portfolio / website', 'link'],
+  ['targetRoles', 'Target roles', 'wide'], ['expectedPay', 'Expected pay'], ['availability', 'Availability'],
+] as const;
+export type ClientProfileKey = (typeof CLIENT_PROFILE_FIELDS)[number][0];
+export interface ClientField { id: string; label: string; value: string; hint: string; ask: boolean; updatedAt: string; updatedBy: string }
+export interface ClientDoc { id: string; label: string; fileName: string; uploadedAt: string; uploadedBy: string }
+export interface ClientSummary { open: number; inReview: number; overdue: number; done: number; applications: number; interviews: number; offers: number; needsInput: number }
+export interface Client {
+  id: string; name: string; status: ClientStatus; staffIds: string[]; profile: Record<ClientProfileKey, string>; bio: string;
+  fields: ClientField[]; docs: ClientDoc[]; inviteCode: string | null; createdAt: string; updatedAt: string;
+  hasLogin: boolean; staff: { id: string; name: string }[]; summary: ClientSummary;
+}
+export type ClientTaskStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done';
+export const CLIENT_TASK_STATUSES: ClientTaskStatus[] = ['backlog', 'todo', 'in_progress', 'in_review', 'done'];
+export type Priority = 'low' | 'medium' | 'high';
+export interface ClientTask {
+  id: string; clientId: string; title: string; description: string; status: ClientTaskStatus; priority: Priority; dueDate: string | null; order: number;
+  comments: { id: string; at: string; by: string; text: string }[]; history: { status: ClientTaskStatus; at: string; by: string }[];
+  createdBy: string; createdAt: string; updatedAt: string;
+}
+export interface ClientApplication {
+  id: string; clientId: string; title: string; company: string; url: string; pay: string; source: string; stage: Stage; docId: string | null;
+  appliedAt: string; followUpAt: string | null; notes: string; history: { stage: Stage; at: string; by: string }[]; createdBy: string; updatedAt: string;
+}
 export interface Activity { id: string; at: string; userName: string; action: string; detail: string; track?: Track }
 export interface TelegramChannel { id: string; name: string; track: Track; enabled: boolean }
 export interface Settings {
@@ -121,6 +150,36 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 const send = <T,>(method: string, url: string, body?: unknown) => req<T>(url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const api = {
+  invite: (code: string) => req<{ clientName: string; fullName: string }>(`/api/auth/invite/${encodeURIComponent(code)}`),
+  join: (b: { code: string; name: string; username: string; password: string }) => send<{ user: User }>('POST', '/api/auth/join', b),
+  clients: () => req<Client[]>('/api/clients'),
+  client: (id: string) => req<Client>(`/api/clients/${id}`),
+  addClient: (b: { name: string; profile?: Partial<Record<ClientProfileKey, string>>; staffIds?: string[] }) => send<Client>('POST', '/api/clients', b),
+  saveClient: (id: string, b: Partial<Pick<Client, 'name' | 'status' | 'profile' | 'bio' | 'fields' | 'staffIds'>>) => send<Client>('PUT', `/api/clients/${id}`, b),
+  deleteClient: (id: string) => send('DELETE', `/api/clients/${id}`),
+  clientInvite: (id: string) => send<{ code: string }>('POST', `/api/clients/${id}/invite`),
+  uploadClientDoc: (id: string, file: File, label: string) => {
+    const fd = new FormData();
+    fd.append('label', label);
+    fd.append('file', file);
+    return req<ClientDoc>(`/api/clients/${id}/docs`, { method: 'POST', body: fd });
+  },
+  readClientFile: (id: string, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return req<{ text: string }>(`/api/clients/${id}/read-file`, { method: 'POST', body: fd });
+  },
+  renameClientDoc: (id: string, label: string) => send<ClientDoc>('PUT', `/api/client-docs/${id}`, { label }),
+  deleteClientDoc: (id: string) => send('DELETE', `/api/client-docs/${id}`),
+  clientTasks: (id: string) => req<ClientTask[]>(`/api/clients/${id}/tasks`),
+  addClientTask: (id: string, b: Partial<ClientTask>) => send<ClientTask>('POST', `/api/clients/${id}/tasks`, b),
+  updateClientTask: (id: string, b: Partial<ClientTask>) => send<ClientTask>('PUT', `/api/client-tasks/${id}`, b),
+  deleteClientTask: (id: string) => send('DELETE', `/api/client-tasks/${id}`),
+  commentClientTask: (id: string, text: string) => send<ClientTask>('POST', `/api/client-tasks/${id}/comments`, { text }),
+  clientApps: (id: string) => req<ClientApplication[]>(`/api/clients/${id}/apps`),
+  addClientApp: (id: string, b: Partial<ClientApplication> & { appliedAt?: string }) => send<ClientApplication>('POST', `/api/clients/${id}/apps`, b),
+  updateClientApp: (id: string, b: Partial<ClientApplication>) => send<ClientApplication>('PUT', `/api/client-apps/${id}`, b),
+  deleteClientApp: (id: string) => send('DELETE', `/api/client-apps/${id}`),
   status: () => req<{ needsSetup: boolean; setupCode?: boolean; user: User | null }>('/api/auth/status'),
   setup: (b: { name: string; username: string; password: string; setupCode?: string }) => send<{ user: User }>('POST', '/api/auth/setup', b),
   login: (b: { username: string; password: string }) => send<{ user: User }>('POST', '/api/auth/login', b),

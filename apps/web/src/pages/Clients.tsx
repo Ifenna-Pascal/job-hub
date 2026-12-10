@@ -1,0 +1,203 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AlertCircle, CalendarClock, Check, Eye, KanbanSquare, Plus, Search, UserPlus, Users } from 'lucide-react';
+import { api, type Client, type ClientStatus, type User } from '../api';
+import { useAuth } from '../auth';
+import { Empty, Field, Modal, PageHeader, PageSkeleton, Tabs, timeAgo, useToast } from '../components/ui';
+
+export const CLIENT_STATUS: Record<ClientStatus, { label: string; cls: string; dot: string }> = {
+  active: { label: 'Active', cls: 'bg-emerald-500/10 text-emerald-300 ring-emerald-400/20', dot: 'bg-emerald-400' },
+  paused: { label: 'Paused', cls: 'bg-amber-500/10 text-amber-300 ring-amber-400/20', dot: 'bg-amber-400' },
+  done: { label: 'Placed / done', cls: 'bg-white/[0.05] text-zinc-400 ring-white/10', dot: 'bg-zinc-500' },
+};
+
+const GRADIENTS = ['from-violet-500 to-fuchsia-500', 'from-cyan-500 to-sky-600', 'from-emerald-500 to-teal-600', 'from-amber-500 to-orange-600', 'from-rose-500 to-pink-600', 'from-indigo-500 to-violet-600'];
+const hashOf = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+
+export function ClientAvatar({ client, size = 40 }: { client: Pick<Client, 'id' | 'name'>; size?: number }) {
+  return (
+    <div
+      className={`grid shrink-0 place-items-center rounded-xl bg-gradient-to-br font-semibold text-[#fff] shadow-[inset_0_1px_0_0_rgb(255_255_255/0.2)] ${GRADIENTS[hashOf(client.id) % GRADIENTS.length]}`}
+      style={{ width: size, height: size, fontSize: size * 0.36 }}
+    >
+      {initials(client.name)}
+    </div>
+  );
+}
+
+export function StaffStack({ staff }: { staff: { id: string; name: string }[] }) {
+  if (!staff.length) return <span className="text-xs text-zinc-500">No staff assigned</span>;
+  return (
+    <div className="flex items-center">
+      {staff.slice(0, 4).map((s, i) => (
+        <span key={s.id} title={s.name} className={`grid h-6 w-6 place-items-center rounded-full bg-zinc-800 text-[10px] font-semibold text-zinc-200 ring-2 ring-panel ${i ? '-ml-1.5' : ''}`}>
+          {initials(s.name)}
+        </span>
+      ))}
+      {staff.length > 4 && <span className="ml-1 text-[11px] text-zinc-500">+{staff.length - 4}</span>}
+    </div>
+  );
+}
+
+export default function Clients() {
+  const { user } = useAuth();
+  const [clients, setClients] = useState<Client[] | null>(null);
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState<ClientStatus | 'all'>('active');
+  const [adding, setAdding] = useState(false);
+  const owner = user.role === 'owner';
+
+  useEffect(() => { api.clients().then(setClients); }, []);
+  const list = useMemo(
+    () => (clients ?? []).filter((c) => (status === 'all' || c.status === status) && `${c.name} ${c.profile.headline} ${c.profile.targetRoles}`.toLowerCase().includes(q.toLowerCase())),
+    [clients, q, status],
+  );
+
+  if (!clients) return <PageSkeleton />;
+  return (
+    <>
+      <PageHeader
+        title="Clients"
+        subtitle={owner ? 'The people you are working for: their bio, what they need to do, and every application made for them.' : 'The clients you are assigned to.'}
+        actions={owner && <button className="btn-primary" onClick={() => setAdding(true)}><UserPlus size={16} /> Onboard client</button>}
+      />
+
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <Tabs
+          value={status}
+          onChange={setStatus}
+          items={(['active', 'paused', 'done', 'all'] as const).map((s) => ({ id: s, label: s === 'all' ? 'All' : CLIENT_STATUS[s].label, count: s === 'all' ? clients.length : clients.filter((c) => c.status === s).length }))}
+        />
+        <div className="relative w-full sm:w-64">
+          <Search size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-zinc-500" />
+          <input className="input pl-9" placeholder="Search clients" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+      </div>
+
+      {!clients.length ? (
+        <Empty icon={<Users size={22} />} title={owner ? 'No clients yet' : 'No clients assigned to you yet'}>
+          {owner ? <>Onboard your first client: add their bio, give them tasks and track the applications you make for them.</> : 'The owner assigns clients to staff.'}
+        </Empty>
+      ) : !list.length ? (
+        <Empty icon={<Search size={22} />} title="No clients match">Try another filter.</Empty>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {list.map((c, i) => <ClientCard key={c.id} c={c} delay={i * 25} />)}
+        </div>
+      )}
+
+      {adding && <OnboardModal onClose={() => setAdding(false)} onCreated={(c) => setClients((l) => [...(l ?? []), c])} />}
+    </>
+  );
+}
+
+function ClientCard({ c, delay }: { c: Client; delay: number }) {
+  const s = c.summary;
+  return (
+    <Link to={`/clients/${c.id}`} style={{ animationDelay: `${delay}ms` }} className="card card-hover animate-rise flex flex-col p-4">
+      <div className="flex items-start gap-3">
+        <ClientAvatar client={c} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold text-zinc-100">{c.name}</p>
+          <p className="truncate text-xs text-zinc-500">{c.profile.headline || c.profile.targetRoles || 'No headline yet'}</p>
+        </div>
+        <span className={`chip shrink-0 ${CLIENT_STATUS[c.status].cls}`}>{CLIENT_STATUS[c.status].label}</span>
+      </div>
+      <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+        <Stat n={s.open} label="Open tasks" />
+        <Stat n={s.applications} label="Applied" />
+        <Stat n={s.interviews + s.offers} label="Interviews" />
+      </div>
+      <div className="mt-3 mb-4 flex flex-wrap gap-1.5 text-[11px]">
+        {s.overdue > 0 && <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-1.5 py-0.5 text-rose-300 ring-1 ring-rose-400/20"><CalendarClock size={11} /> {s.overdue} overdue</span>}
+        {s.inReview > 0 && <span className="inline-flex items-center gap-1 rounded-md bg-violet-500/10 px-1.5 py-0.5 text-violet-300 ring-1 ring-violet-400/20"><Eye size={11} /> {s.inReview} to review</span>}
+        {s.needsInput > 0 && <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-amber-300 ring-1 ring-amber-400/20"><AlertCircle size={11} /> {s.needsInput} details missing</span>}
+        {!s.overdue && !s.inReview && !s.needsInput && <span className="inline-flex items-center gap-1 text-zinc-500"><Check size={11} /> Nothing waiting</span>}
+      </div>
+      <div className="mt-auto flex items-center justify-between border-t border-white/[0.05] pt-3">
+        <StaffStack staff={c.staff} />
+        <span className="text-[11px] text-zinc-500">Updated {timeAgo(c.updatedAt)}</span>
+      </div>
+    </Link>
+  );
+}
+
+const Stat = ({ n, label }: { n: number; label: string }) => (
+  <div className="rounded-lg bg-black/20 px-2 py-2 ring-1 ring-white/[0.04]">
+    <p className="font-mono text-lg font-medium text-white">{n}</p>
+    <p className="text-[10.5px] text-zinc-500">{label}</p>
+  </div>
+);
+
+/** Staff (assistant accounts) to pick from, for the owner. */
+export function useStaffList(enabled: boolean) {
+  const [staff, setStaff] = useState<User[]>([]);
+  useEffect(() => { if (enabled) api.users().then((u) => setStaff(u.filter((x) => x.role === 'assistant'))); }, [enabled]);
+  return staff;
+}
+
+export function StaffPicker({ staff, value, onChange }: { staff: User[]; value: string[]; onChange: (ids: string[]) => void }) {
+  if (!staff.length) return <p className="text-sm text-zinc-500">No staff yet. Add assistants under Settings → Team, then assign them here.</p>;
+  return (
+    <div className="space-y-1.5">
+      {staff.map((s) => {
+        const on = value.includes(s.id);
+        return (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => onChange(on ? value.filter((x) => x !== s.id) : [...value, s.id])}
+            className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${on ? 'border-violet-400/40 bg-violet-500/10' : 'border-white/[0.07] hover:border-white/[0.14]'}`}
+          >
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-zinc-800 text-[11px] font-semibold text-zinc-200">{initials(s.name)}</span>
+            <span className="min-w-0 flex-1"><span className="block text-sm text-zinc-100">{s.name}</span><span className="text-xs text-zinc-500">@{s.username}</span></span>
+            <span className={`grid h-[18px] w-[18px] place-items-center rounded-md border ${on ? 'border-violet-400 bg-violet-500 text-[#fff]' : 'border-white/20'}`}>{on && <Check size={12} strokeWidth={3} />}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function OnboardModal({ onClose, onCreated }: { onClose: () => void; onCreated: (c: Client) => void }) {
+  const toast = useToast();
+  const navigate = useNavigate();
+  const staff = useStaffList(true);
+  const [f, setF] = useState({ name: '', email: '', phone: '', location: '', headline: '', targetRoles: '' });
+  const [staffIds, setStaffIds] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+
+  const create = async () => {
+    setBusy(true);
+    try {
+      const { name, ...profile } = f;
+      const c = await api.addClient({ name: name.trim(), profile: { ...profile, fullName: name.trim() }, staffIds });
+      onCreated(c);
+      toast(`${c.name} onboarded`);
+      navigate(`/clients/${c.id}/bio`);
+    } catch (e) { toast((e as Error).message, 'err'); setBusy(false); }
+  };
+
+  return (
+    <Modal
+      title="Onboard a client"
+      onClose={onClose}
+      wide
+      footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !f.name.trim()} onClick={create}><Plus size={15} /> {busy ? 'Creating…' : 'Create client'}</button></>}
+    >
+      <p className="mb-4 text-sm text-zinc-400">Start with the basics. You can add their full bio, documents and the details you need from them next, then send them an invite link.</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Client name" className="sm:col-span-2"><input autoFocus className="input" value={f.name} onChange={set('name')} placeholder="e.g. Ada Okafor" /></Field>
+        <Field label="Email"><input className="input" type="email" value={f.email} onChange={set('email')} /></Field>
+        <Field label="Phone"><input className="input" value={f.phone} onChange={set('phone')} /></Field>
+        <Field label="Location"><input className="input" value={f.location} onChange={set('location')} /></Field>
+        <Field label="Target roles"><input className="input" value={f.targetRoles} onChange={set('targetRoles')} placeholder="e.g. Product designer, UX lead" /></Field>
+        <Field label="Headline" className="sm:col-span-2"><input className="input" value={f.headline} onChange={set('headline')} placeholder="One line about them" /></Field>
+      </div>
+      <p className="label mt-5 flex items-center gap-1.5"><KanbanSquare size={13} /> Staff on this client</p>
+      <StaffPicker staff={staff} value={staffIds} onChange={setStaffIds} />
+    </Modal>
+  );
+}

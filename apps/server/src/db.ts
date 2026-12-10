@@ -120,6 +120,9 @@ function backfill(d: DB): DB {
   for (const t of TRACKS) { d.banks[t].drafts ??= []; d.banks[t].coverLetters ??= []; }
   d.planners ??= { ai: emptyPlanner(), frontend: emptyPlanner() };
   d.ownerTasks ??= [];
+  d.clients ??= [];
+  d.clientTasks ??= [];
+  d.clientApps ??= [];
   d.ownerReminderDay ??= '';
   d.migrations ??= [];
   if (!d.migrations.includes('software-track-v1')) { toSoftwareTrack(d); d.migrations.push('software-track-v1'); }

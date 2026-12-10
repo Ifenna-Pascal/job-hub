@@ -225,25 +225,25 @@ function TeamSection() {
   useEffect(() => { load(); }, []);
 
   const add = async () => {
-    try { await api.addUser(form); toast('Assistant added'); setAdding(false); setForm({ name: '', username: '', password: '' }); load(); }
+    try { await api.addUser(form); toast('Staff member added'); setAdding(false); setForm({ name: '', username: '', password: '' }); load(); }
     catch (e) { toast((e as Error).message, 'err'); }
   };
 
   return (
-    <Section title="Team" icon={<Users size={15} />} actions={<button className="btn-outline py-1.5 text-xs" onClick={() => setAdding(true)}><Plus size={13} /> Add assistant</button>}>
-      <p className="-mt-2 mb-4 text-sm text-zinc-500">Assistants can apply, update sites and log earnings. Everything they do shows in Activity.</p>
+    <Section title="Team" icon={<Users size={15} />} actions={<button className="btn-outline py-1.5 text-xs" onClick={() => setAdding(true)}><Plus size={13} /> Add staff</button>}>
+      <p className="-mt-2 mb-4 text-sm text-zinc-500">Staff can apply, update sites and log earnings, and work on the clients you assign them to. Clients sign in through their invite link and see only their own dashboard. Everything shows in Activity.</p>
       <div className="divide-y divide-white/[0.05]">
         {users.map((u) => (
           <div key={u.id} className="flex items-center gap-3 py-2.5">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.06] text-xs font-semibold text-zinc-200">{u.name.slice(0, 1)}</span>
             <div className="flex-1"><p className="text-sm text-zinc-100">{u.name}</p><p className="text-xs text-zinc-500">@{u.username} · since {fmtDate(u.createdAt)}</p></div>
-            <span className={`chip ${u.role === 'owner' ? 'bg-violet-500/10 text-violet-200 ring-violet-400/20' : 'bg-white/[0.04] text-zinc-300 ring-white/10'}`}>{u.role}</span>
+            <span className={`chip ${u.role === 'owner' ? 'bg-violet-500/10 text-violet-200 ring-violet-400/20' : 'bg-white/[0.04] text-zinc-300 ring-white/10'}`}>{u.role === 'assistant' ? 'staff' : u.role}</span>
             {u.role !== 'owner' && <button className="btn-ghost px-1.5 hover:text-rose-300" onClick={async () => { if (await confirm({ title: `Remove ${u.name}?`, message: 'They will no longer be able to sign in.', confirmLabel: 'Remove', danger: true })) { await api.removeUser(u.id); load(); } }}><Trash2 size={14} /></button>}
           </div>
         ))}
       </div>
       {adding && (
-        <Modal title="Add an assistant" onClose={() => setAdding(false)} footer={<><button className="btn-ghost" onClick={() => setAdding(false)}>Cancel</button><button className="btn-primary" onClick={add}>Add</button></>}>
+        <Modal title="Add a staff member" onClose={() => setAdding(false)} footer={<><button className="btn-ghost" onClick={() => setAdding(false)}>Cancel</button><button className="btn-primary" onClick={add}>Add</button></>}>
           <div className="space-y-4">
             <Field label="Name"><input autoFocus className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="Username"><input className="input" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></Field>
