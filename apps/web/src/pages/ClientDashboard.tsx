@@ -167,11 +167,11 @@ function SignInModal({ client, owner, onSaved, onClose }: { client: Client; owne
       onClose={onClose}
       footer={editing
         ? <>{login && <button className="btn-ghost" onClick={() => setEditing(false)}>Cancel</button>}<button className="btn-primary" disabled={busy || form.username.length < 3 || (!login && form.password.length < 8)} onClick={save}>{busy ? 'Saving…' : login ? 'Save' : 'Create sign-in'}</button></>
-        : <><button className="btn-ghost mr-auto" onClick={() => { setForm({ username: login!.username, password: '' }); setEditing(true); }}>Change</button><button className="btn-primary" onClick={onClose}>Done</button></>}
+        : <button className="btn-primary" onClick={onClose}>Done</button>}
     >
       {editing ? (
         <>
-          <p className="mb-4 text-sm text-zinc-400">{login ? 'Change their username, or give them a new password. A new password signs them out everywhere.' : `${client.name} can’t sign in yet. Give them a username and password.`}</p>
+          <p className="mb-4 text-sm text-zinc-400">{client.name} can’t sign in yet. Give them a username and password. After that, only they can change the password.</p>
           <LoginFields username={form.username} password={form.password} onChange={setForm} passwordLabel={login ? 'New password' : 'Password'} optionalPassword={!!login} />
           {!login && owner && (
             <div className="mt-5 border-t border-white/[0.06] pt-4">
@@ -182,11 +182,11 @@ function SignInModal({ client, owner, onSaved, onClose }: { client: Client; owne
         </>
       ) : (
         <>
-          <p className="mb-4 text-sm text-zinc-400">Only you and {client.name}’s staff can see this. If they change their password, it updates here.</p>
+          <p className="mb-4 text-sm text-zinc-400">Only you and {client.name}’s staff can see this. {client.name} can change their password after signing in; the new one shows here.</p>
           <div className="space-y-2">
             <CopyRow label="Address" value={address} />
             <CopyRow label="Username" value={login!.username} />
-            <CopyRow label="Password" value={login!.password ?? ''} secret={!show} onToggle={() => setShow(!show)} empty="Not available: set a new one with Change" />
+            <CopyRow label="Password" value={login!.password ?? ''} secret={!show} onToggle={() => setShow(!show)} empty="Not available" />
           </div>
           {login!.password && <button className="btn-outline mt-4 w-full" onClick={async () => { await navigator.clipboard.writeText(message); toast('Sign-in message copied'); }}><Copy size={14} /> Copy a message to send them</button>}
         </>

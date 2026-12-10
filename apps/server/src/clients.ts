@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { db, dropFile, save, storeFile, UPLOAD_DIR } from './db.js';
-import { createUser, hashPassword, log, validPassword, validUsername } from './auth.js';
+import { createUser, log, validPassword, validUsername } from './auth.js';
 import { seal, shortCode, unseal } from './vault.js';
 import { fileText } from './ai.js';
 import { uid } from './seed.js';
@@ -193,31 +193,19 @@ export function clientRoutes(app: Express) {
     res.json({ ok: true });
   });
 
-  /** Set or change the client's username and password (the owner and the client's staff). Their other sessions end on a password change. */
+  /** Give a client without a sign-in their username and password (the owner and the client's staff). After that only the client changes it. */
   app.put('/api/clients/:id/login', (req, res) => {
     const c = access(req, res, req.params.id, true); if (!c) return;
     const b = req.body ?? {};
     const login = loginOf(c);
-    const username = b.username ?? login?.username;
-    const password = b.password || undefined;
-    if (!login && !password) return res.status(400).json({ error: 'Give them a password' });
-    const err = loginError(username, password, login?.id);
+    if (login) return res.status(400).json({ error: `${c.name} already has a sign-in. Only they can change their password.` });
+    const err = loginError(b.username, b.password);
     if (err) return res.status(400).json({ error: err });
-    if (!login) {
-      const u = createUser(c.profile.fullName || c.name, String(username), String(password), 'client');
-      u.clientId = c.id;
-      u.shownPassword = seal(String(password));
-      c.inviteCode = null;
-      log(req, 'Created client sign-in', c.name);
-    } else {
-      login.username = String(username).toLowerCase();
-      if (password) {
-        Object.assign(login, hashPassword(password));
-        login.shownPassword = seal(password);
-        for (const [t, s] of Object.entries(db.sessions)) if (s.userId === login.id) delete db.sessions[t];
-      }
-      log(req, 'Changed client sign-in', c.name);
-    }
+    const u = createUser(c.profile.fullName || c.name, String(b.username), String(b.password), 'client');
+    u.clientId = c.id;
+    u.shownPassword = seal(String(b.password));
+    c.inviteCode = null;
+    log(req, 'Created client sign-in', c.name);
     save();
     res.json(view(c, req.user!));
   });
