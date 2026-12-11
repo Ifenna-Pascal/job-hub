@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import {
-  Activity as ActivityIcon, Briefcase, ChevronDown, Eye, Globe, Inbox, KanbanSquare, KeyRound, LayoutDashboard, Library, ListChecks, ListTodo, LogOut, Menu, Moon, Radar, Settings as SettingsIcon, Sun, UserRound, Users, Wallet, X,
+  Activity as ActivityIcon, Briefcase, ChevronDown, Eye, Globe, Inbox, KanbanSquare, KeyRound, LayoutDashboard, Library, ListChecks, MessagesSquare, ListTodo, LogOut, Menu, Moon, Radar, Settings as SettingsIcon, Sun, UserRound, Users, Wallet, X,
 } from 'lucide-react';
 import { api, TRACKS, type Client, type Track } from './api';
 import { useAuth } from './auth';
@@ -12,6 +12,8 @@ import Sites from './pages/Sites';
 import SiteDetail from './pages/SiteDetail';
 import Scout from './pages/Scout';
 import Applications from './pages/Applications';
+import Interviews from './pages/Interviews';
+import InterviewPrep from './pages/InterviewPrep';
 import Earnings from './pages/Earnings';
 import ActivityPage from './pages/Activity';
 import Settings from './pages/Settings';
@@ -23,6 +25,7 @@ const TRACK_NAV = [
   { path: 'planner', label: 'Task Planner', icon: ListChecks },
   { path: 'scout', label: 'Job Scout', icon: Radar },
   { path: 'applications', label: 'Applications', icon: KanbanSquare },
+  { path: 'interviews', label: 'Interview Prep', icon: MessagesSquare },
   { path: 'sites', label: 'Job Sites', icon: Globe },
   { path: 'bank', label: 'Info Bank', icon: Library },
   { path: 'earnings', label: 'Earnings', icon: Wallet },
@@ -274,6 +277,8 @@ export default function App() {
             <Route path="/:track/sites/:id" element={<SiteDetail />} />
             <Route path="/:track/scout" element={<Scout />} />
             <Route path="/:track/applications" element={<Applications />} />
+            <Route path="/:track/interviews/:id" element={<InterviewPrep />} />
+            <Route path="/:track/interviews" element={<Interviews />} />
             <Route path="/:track/earnings" element={<Earnings />} />
             <Route path="/activity" element={<ActivityPage />} />
             <Route path="/settings" element={<Settings />} />

@@ -297,6 +297,7 @@ export function seed(): DB {
     jobDetails: {},
     jobState: {},
     applications: [],
+    preps: [],
     planners: { ai: { tasks: [], goals: [], createdAt: '' }, frontend: { tasks: [], goals: [], createdAt: '' } },
     ownerTasks: [],
     clients: [],

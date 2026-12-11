@@ -65,6 +65,24 @@ export interface Application {
   notes: string; history: { stage: Stage; at: string; by: string }[]; createdBy: string; updatedAt: string;
 }
 
+/* ---------- Interview prep ---------- */
+export type PrepRole = 'ai_training' | RoleKind;
+export interface PrepQuestion { id: string; text: string; notes: string; source: 'bank' | 'ai' | 'you' | 'past'; done: boolean }
+export type DebriefOutcome = 'waiting' | 'next_round' | 'offer' | 'rejected';
+export interface Debrief { id: string; stage: 'assessment' | 'interview'; date: string; rating: number; outcome: DebriefOutcome; asked: string; wentWell: string; toImprove: string; by: string; at: string }
+export interface InterviewPrep {
+  id: string; applicationId: string; track: Track; role: PrepRole; companyNotes: string; questions: PrepQuestion[]; storyIds: string[];
+  myQuestions: ChecklistItem[]; checklist: ChecklistItem[]; debriefs: Debrief[]; createdAt: string; updatedAt: string;
+}
+export interface PrepLesson { applicationId: string; title: string; company: string; sameCompany: boolean; debrief: Debrief }
+export interface PrepBundle {
+  prep: InterviewPrep; roleLabel: string; application: Application;
+  job: { id: string; title: string; company: string; overview: string; applyUrl: string; location: string; pay: string; tags: string[] } | null;
+  site: { id: string; name: string; url: string; notes: string } | null;
+  answers: Answer[]; lessons: PrepLesson[]; added?: number;
+}
+export interface PrepSummary { id: string; role: PrepRole; roleLabel: string; progress: { done: number; total: number }; debriefs: number; lastDebrief: Debrief | null; updatedAt: string; application: Application }
+
 export type OwnerTaskKind = 'ai_interview' | 'assessment' | 'interview' | 'verification' | 'other';
 export interface OwnerTask {
   id: string; track: Track; applicationId: string | null; siteId: string | null; kind: OwnerTaskKind;
@@ -254,6 +272,13 @@ export const api = {
   resetPlanner: (t: Track) => send<Planner>('POST', `/api/${t}/planner/reset`),
   saveXToken: (bearerToken: string) => send('PUT', '/api/settings/x', { bearerToken }),
   updateMe: (b: { name?: string; username?: string }) => send<{ user: User }>('PUT', '/api/auth/me', b),
+
+  preps: (t: Track) => req<PrepSummary[]>(`/api/${t}/preps`),
+  prep: (applicationId: string) => req<PrepBundle>(`/api/applications/${applicationId}/prep`),
+  startPrep: (applicationId: string) => send<PrepBundle>('POST', `/api/applications/${applicationId}/prep`),
+  savePrep: (id: string, b: Partial<Pick<InterviewPrep, 'companyNotes' | 'questions' | 'storyIds' | 'myQuestions' | 'checklist' | 'debriefs'>>) => send<PrepBundle>('PUT', `/api/preps/${id}`, b),
+  addDebrief: (id: string, b: Partial<Debrief>) => send<PrepBundle>('POST', `/api/preps/${id}/debriefs`, b),
+  suggestQuestions: (id: string) => send<PrepBundle>('POST', `/api/preps/${id}/suggest`),
 
   ownerTasks: () => req<OwnerTask[]>('/api/owner-tasks'),
   addOwnerTask: (t: Track, b: Partial<OwnerTask>) => send<OwnerTask>('POST', `/api/${t}/owner-tasks`, b),

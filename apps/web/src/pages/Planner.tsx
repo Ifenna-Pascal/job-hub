@@ -5,7 +5,7 @@ import { api, type ChecklistItem, type Planner as PlannerData, type PlannerTask,
 import { useAuth } from '../auth';
 import { OwnerTasksPanel } from '../components/OwnerTasks';
 import { TaskImages } from '../components/TaskImages';
-import { Modal, PageHeader, SaveBadge, TrackEyebrow, uid, useAutosave, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
+import { CheckBox, Modal, PageHeader, SaveBadge, TrackEyebrow, uid, useAutosave, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
 
 export const CATEGORY_META: Record<TaskCategory, { label: string; cls: string; dot: string }> = {
   routine: { label: 'Daily', cls: 'bg-white/[0.05] text-zinc-300 ring-white/10', dot: 'bg-zinc-400' },
@@ -298,18 +298,6 @@ function DayGrid({ days, tasksOn, sites, onPatch, onRemove, onAdd, onMove, onOpe
 
 const DropLine = () => <div className="my-0.5 h-0.5 rounded-full bg-violet-400 shadow-[0_0_8px_rgb(167_139_250/0.8)]" />;
 
-function CheckBox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      role="checkbox"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-md border transition ${checked ? 'border-emerald-400 bg-emerald-500 text-[#fff]' : 'border-white/20 hover:border-white/40'}`}
-    >
-      {checked && <Check size={12} strokeWidth={3} />}
-    </button>
-  );
-}
 
 function TaskRow({ task, sites, dragging, onDragStart, onDragEnd, onDragOver, onDrop, onPatch, onMoveDate, onRemove, onOpen }: {
   task: PlannerTask; sites: Site[]; dragging: boolean;

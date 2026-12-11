@@ -346,6 +346,22 @@ export function Field({ label, children, className = '' }: { label: string; chil
   );
 }
 
+/** The round tick box used by the planner's definition of done (and interview prep). */
+export function CheckBox({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-md border transition ${checked ? 'border-emerald-400 bg-emerald-500 text-[#fff]' : 'border-white/20 hover:border-white/40'}`}
+    >
+      {checked && <Check size={12} strokeWidth={3} />}
+    </button>
+  );
+}
+
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
     <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className={`relative h-5 w-9 shrink-0 rounded-full transition ${checked ? 'bg-violet-500' : 'bg-white/10'}`}>
