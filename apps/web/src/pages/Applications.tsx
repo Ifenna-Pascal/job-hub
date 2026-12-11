@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Bell, CalendarClock, ExternalLink, FileText, KanbanSquare, List, PenLine, Plus, Search, Trash2, UserCheck, UserRound } from 'lucide-react';
-import { api, STAGES, type Application, type ClientAppRow, type CvFile, type Site, type Stage } from '../api';
-import { Empty, Field, Modal, PageHeader, STAGE_META, Tabs, TrackEyebrow, fmtDate, timeAgo, today, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
+import { Link, useNavigate } from 'react-router-dom';
+import { Bell, CalendarClock, ExternalLink, FileText, KanbanSquare, List, MessagesSquare, PenLine, Plus, Search, Trash2, UserCheck, UserRound } from 'lucide-react';
+import { api, STAGES, type Application, type ClientAppRow, type CvFile, type PrepSummary, type Site, type Stage } from '../api';
+import { Empty, Field, Modal, PageHeader, STAGE_META, Tabs, TrackEyebrow, fmtDate, trackPath, timeAgo, today, useToast, useTrack, PageSkeleton, useConfirm } from '../components/ui';
 import { DraftModal, LogApplicationModal } from '../components/dialogs';
 import { OwnerTasksPanel, useOwnerTasks } from '../components/OwnerTasks';
 
 const BOARD: Stage[] = ['applied', 'assessment', 'interview', 'offer'];
+/** Stages that get an interview prep page. */
+const PREP: Stage[] = ['assessment', 'interview'];
 const isDue = (a: Pick<Application, 'followUpAt' | 'stage'>) => !!a.followUpAt && a.followUpAt <= today() && BOARD.slice(0, 3).includes(a.stage);
 
 export default function Applications() {
@@ -26,6 +28,8 @@ export default function Applications() {
   const [open, setOpen] = useState<Application | null>(null);
   const [dragOver, setDragOver] = useState<Stage | null>(null);
   const ownerTasks = useOwnerTasks();
+  const [preps, setPreps] = useState<Record<string, PrepSummary>>({});
+  const loadPreps = () => api.preps(track).then((l) => setPreps(Object.fromEntries(l.map((p) => [p.application.id, p])))).catch(() => {});
   /** Open "only the owner can do this" tasks per application. */
   const needs = (id: string) => (ownerTasks.tasks ?? []).filter((t) => t.applicationId === id && t.status === 'open').length;
 
@@ -35,6 +39,8 @@ export default function Applications() {
     api.trackClientApps(track).then(setClientApps).catch(() => setClientApps([]));
     api.bank(track).then((b) => setCvs(b.cvs));
     api.sites(track).then(setSites);
+    void loadPreps();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track]);
 
   const filtered = useMemo(
@@ -60,7 +66,11 @@ export default function Applications() {
     const next = await api.updateApplication(a.id, patch);
     setApps((list) => list?.map((x) => (x.id === a.id ? next : x)) ?? null);
     setOpen((o) => (o?.id === a.id ? next : o));
-    if (patch.stage) toast(`Moved to ${STAGE_META[patch.stage].label}`);
+    if (patch.stage) {
+      const prep = PREP.includes(patch.stage);
+      toast(`Moved to ${STAGE_META[patch.stage].label}${prep ? ' · prep page ready' : ''}`);
+      if (prep) void loadPreps();
+    }
   };
   const remove = async (a: Application) => {
     if (!(await confirm({ title: 'Delete this application?', message: <>“{a.title}” at {a.company || 'this company'} and its notes will be removed.</>, danger: true }))) return;
@@ -141,7 +151,7 @@ export default function Applications() {
                     <span className="rounded-full bg-white/[0.05] px-2 py-px font-mono text-[11px] text-zinc-400">{items.length + clientItems.length}</span>
                   </div>
                   <div className="flex flex-1 flex-col gap-1.5">
-                    {[...items.map((a) => ({ at: a.appliedAt, el: <AppCard key={a.id} a={a} needs={needs(a.id)} onOpen={() => setOpen(a)} /> })),
+                    {[...items.map((a) => ({ at: a.appliedAt, el: <AppCard key={a.id} a={a} needs={needs(a.id)} prep={preps[a.id]} onOpen={() => setOpen(a)} /> })),
                       ...clientItems.map((a) => ({ at: a.appliedAt, el: <ClientAppCard key={a.id} a={a} onOpen={() => openClientApp(a)} /> }))]
                       .sort((x, y) => y.at.localeCompare(x.at)).map((x) => x.el)}
                   </div>
@@ -153,7 +163,7 @@ export default function Applications() {
             <div className="mt-6">
               <p className="label mb-2">Closed</p>
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                {closed.map((a) => <AppCard key={a.id} a={a} needs={needs(a.id)} onOpen={() => setOpen(a)} />)}
+                {closed.map((a) => <AppCard key={a.id} a={a} needs={needs(a.id)} prep={preps[a.id]} onOpen={() => setOpen(a)} />)}
                 {closedClients.map((a) => <ClientAppCard key={a.id} a={a} onOpen={() => openClientApp(a)} />)}
               </div>
             </div>
@@ -199,12 +209,12 @@ export default function Applications() {
 
       {adding && <LogApplicationModal track={track} onClose={() => setAdding(false)} onSaved={(a) => setApps((l) => [...(l ?? []), a])} />}
       {drafting && <DraftModal track={track} onClose={() => setDrafting(false)} />}
-      {open && <AppDetail a={open} cvs={cvs} sites={sites} onClose={() => { setOpen(null); ownerTasks.reload(); }} onUpdate={(p) => update(open, p)} onDelete={() => remove(open)} />}
+      {open && <AppDetail a={open} cvs={cvs} sites={sites} hasPrep={!!preps[open.id]} onClose={() => { setOpen(null); ownerTasks.reload(); }} onUpdate={(p) => update(open, p)} onDelete={() => remove(open)} />}
     </>
   );
 }
 
-function AppCard({ a, needs, onOpen }: { a: Application; needs: number; onOpen: () => void }) {
+function AppCard({ a, needs, prep, onOpen }: { a: Application; needs: number; prep?: PrepSummary; onOpen: () => void }) {
   return (
     <div
       draggable
@@ -215,6 +225,16 @@ function AppCard({ a, needs, onOpen }: { a: Application; needs: number; onOpen: 
       <p className="text-sm leading-snug font-medium text-zinc-100">{a.title}</p>
       <p className="mt-0.5 truncate text-xs text-zinc-500">{a.company || '—'}{a.pay ? ` · ${a.pay}` : ''}</p>
       {needs > 0 && <span className="mt-2 inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-300 ring-1 ring-amber-400/20"><UserCheck size={11} /> {needs} for owner</span>}
+      {prep && PREP.includes(a.stage) && (
+        <Link
+          to={`/${trackPath(a.track)}/interviews/${a.id}`}
+          onClick={(e) => e.stopPropagation()}
+          className="mt-2 ml-1 inline-flex items-center gap-1 rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[11px] text-violet-300 ring-1 ring-violet-400/20 transition hover:bg-violet-500/20"
+          title="Open the interview prep page"
+        >
+          <MessagesSquare size={11} /> Prep {prep.progress.done}/{prep.progress.total}
+        </Link>
+      )}
       <div className="mt-2.5 flex items-center justify-between text-[11px] text-zinc-500">
         <span>{timeAgo(a.appliedAt)}</span>
         {a.followUpAt && BOARD.slice(0, 3).includes(a.stage) && (
@@ -257,8 +277,19 @@ function ClientAppCard({ a, onOpen }: { a: ClientAppRow; onOpen: () => void }) {
   );
 }
 
-function AppDetail({ a, cvs, sites, onClose, onUpdate, onDelete }: { a: Application; cvs: CvFile[]; sites: Site[]; onClose: () => void; onUpdate: (p: Partial<Application>) => void; onDelete: () => void }) {
+function AppDetail({ a, cvs, sites, hasPrep, onClose, onUpdate, onDelete }: { a: Application; cvs: CvFile[]; sites: Site[]; hasPrep: boolean; onClose: () => void; onUpdate: (p: Partial<Application>) => void; onDelete: () => void }) {
   const [notes, setNotes] = useState(a.notes);
+  const navigate = useNavigate();
+  const toast = useToast();
+  const prepPath = `/${trackPath(a.track)}/interviews/${a.id}`;
+  /** Assessment and Interview get a prep page on their own; earlier, you can start one by hand (a screening call, say). */
+  const openPrep = async () => {
+    try {
+      if (!hasPrep && !PREP.includes(a.stage)) await api.startPrep(a.id);
+      onClose();
+      navigate(prepPath);
+    } catch (e) { toast((e as Error).message, 'err'); }
+  };
   const cv = cvs.find((c) => c.id === a.cvId);
   return (
     <Modal title={a.title} onClose={onClose} wide footer={<><button className="btn-danger mr-auto" onClick={onDelete}><Trash2 size={14} /> Delete</button><button className="btn-primary" onClick={() => { if (notes !== a.notes) onUpdate({ notes }); onClose(); }}>Done</button></>}>
@@ -268,6 +299,18 @@ function AppDetail({ a, cvs, sites, onClose, onUpdate, onDelete }: { a: Applicat
         {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-zinc-300 hover:text-white"><ExternalLink size={13} /> Open posting</a>}
         {cv && <a href={`/api/cvs/${cv.id}/file`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-zinc-300 hover:text-white"><FileText size={13} /> {cv.label}</a>}
       </div>
+
+      {(hasPrep || PREP.includes(a.stage) || a.stage === 'applied') && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-400/15 bg-violet-500/[0.04] p-4">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-sm font-medium text-zinc-100"><MessagesSquare size={15} className="text-violet-300" /> Interview prep</p>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              {hasPrep || PREP.includes(a.stage) ? 'Company notes, likely questions, your stories and a ready checklist, all in one place.' : 'Starts on its own at Assessment or Interview. Booked a screening call already? Start it now.'}
+            </p>
+          </div>
+          <button className={hasPrep || PREP.includes(a.stage) ? 'btn-primary' : 'btn-outline'} onClick={openPrep}>{hasPrep || PREP.includes(a.stage) ? 'Open prep page' : 'Start prep early'}</button>
+        </div>
+      )}
 
       <p className="label">Stage</p>
       <div className="mb-5 flex flex-wrap gap-1.5">

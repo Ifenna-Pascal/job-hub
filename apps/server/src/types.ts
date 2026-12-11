@@ -168,6 +168,43 @@ export interface Application {
   updatedAt: string;
 }
 
+/* ---------------- Interview prep ---------------- */
+
+/** The kind of role a prep page is for; picks its likely questions. */
+export type PrepRole = 'ai_training' | RoleKind;
+export interface PrepQuestion { id: string; text: string; /** Your talking points for it. */ notes: string; source: 'bank' | 'ai' | 'you' | 'past'; done: boolean }
+/** How an assessment or interview went, logged afterwards so later prep pages can learn from it. */
+export interface Debrief {
+  id: string;
+  stage: 'assessment' | 'interview';
+  date: string;            // YYYY-MM-DD
+  rating: number;          // 1–5, how it felt
+  outcome: 'waiting' | 'next_round' | 'offer' | 'rejected';
+  asked: string;           // questions they actually asked, one per line
+  wentWell: string;
+  toImprove: string;
+  by: string;
+  at: string;
+}
+/** A prep page: made when an application first moves to Assessment or Interview. */
+export interface InterviewPrep {
+  id: string;
+  applicationId: string;
+  track: Track;
+  role: PrepRole;
+  companyNotes: string;
+  questions: PrepQuestion[];
+  /** Info Bank answers chosen as project stories for this interview. */
+  storyIds: string[];
+  /** Your own questions for them; ticked once asked. */
+  myQuestions: ChecklistItem[];
+  /** Definition of done for being ready, like the planner's. */
+  checklist: ChecklistItem[];
+  debriefs: Debrief[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface User {
   id: string;
   name: string;
@@ -281,6 +318,8 @@ export interface DB {
   jobDetails: Record<string, JobDetails>;
   jobState: Record<string, { status: JobStatus; at: string }>;
   applications: Application[];
+  /** Interview prep pages, one per application that reached Assessment or Interview. */
+  preps: InterviewPrep[];
   planners: Record<Track, Planner>;
   ownerTasks: OwnerTask[];
   /** Pictures attached to tasks, by id. */

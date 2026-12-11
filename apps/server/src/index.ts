@@ -20,6 +20,7 @@ import { lagosToday, starterPlan } from './planner.js';
 import { clientGuard, clientRoutes } from './clients.js';
 import { ownerTaskRoutes, startOwnerReminders } from './ownerTasks.js';
 import { cleanImages, imageRoutes } from './images.js';
+import { dropPrep, onStage, prepRoutes } from './prep.js';
 import { ROLE_KINDS, STAGES, TRACKS, type Application, type CoverLetter, type CvFile, type Draft, type RoleKind, type Job, type JobStatus, type PlannerTask, type WeekGoal, type Site, type Stage, type Track } from './types.js';
 
 const app = express();
@@ -30,6 +31,7 @@ app.use('/api', requireAuth);
 app.use('/api', clientGuard);
 clientRoutes(app);
 imageRoutes(app);
+prepRoutes(app);
 
 const now = () => new Date().toISOString();
 function track(req: Request, res: Response): Track | null {
@@ -421,6 +423,8 @@ app.put('/api/applications/:id', (req, res) => {
     log(req, 'Moved application', `${appl.title}: ${appl.stage} → ${b.stage}`, appl.track);
     appl.stage = b.stage as Stage;
     appl.history.push({ stage: appl.stage, at: now(), by: req.user!.name });
+    // Assessment or Interview: the application gets (or tops up) its interview prep page.
+    if (onStage(appl)?.created) log(req, 'Started interview prep', `${appl.title}${appl.company ? ` — ${appl.company}` : ''}`, appl.track);
   }
   appl.updatedAt = now();
   save();
@@ -431,6 +435,7 @@ app.delete('/api/applications/:id', (req, res) => {
   const appl = db.applications.find((a) => a.id === req.params.id);
   if (!appl) return res.status(404).end();
   db.applications = db.applications.filter((a) => a.id !== appl.id);
+  dropPrep(appl.id);
   for (const t of db.ownerTasks) if (t.applicationId === appl.id) t.applicationId = null;
   if (appl.jobId && db.jobState[appl.jobId]?.status === 'applied') delete db.jobState[appl.jobId];
   save();
